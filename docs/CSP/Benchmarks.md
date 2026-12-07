@@ -29,7 +29,7 @@ The pruning rules are defined in [Pruning](Labeling.md#pruning): `f` = feasibili
 
 ## Results
 
-The full results can be found in the [result](../../benchmarks/results/raw/) folder. There you can also find benchmark parameters and the environment on which it was run. Run times are taken from the `Benchmark` build run (`f380ba94...`) and label counts from the `Release` build run (`642cb53a...`); both used the same seed and instances.
+The full results can be found in the [result](results/raw/) folder. There you can also find benchmark parameters and the environment on which it was run. Run times are taken from the `Benchmark` build run (`f380ba94...`) and label counts from the `Release` build run (`642cb53a...`); both used the same seed and instances.
 
 ### Graph instances
 
