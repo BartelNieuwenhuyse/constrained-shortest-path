@@ -1,21 +1,23 @@
-﻿using DataStructures;
-using InputGenerator;
-using InputGenerator.GraphGenerator;
+﻿using InputGenerator.DCSP;
+using OutputWriter;
+using OutputWriter.DCSP;
 using DelayConstrainedShortestPath;
 using Ref = DelayConstrainedShortestPath.References;
 using System.Diagnostics;
+using Runner;
+
+using DataStructures;
 
 namespace CSP.DCSP_lDAGs;
 
-internal sealed class RunParameters
+public class BenchmarkParameters : RunParameters 
 {
-    public int? Seed { get; set; } = null;
     public int MaxRuns { get; set; } = int.MaxValue;
     public string[] Solvers { get; set; } = [
 #if TEST
         "dfs_dual", "dfs_dom", "dfs_back_dom", "dfs_eq", "dfs_eq_weight"
 #endif
-        ];
+    ];
     public int VarsMin { get; set; } =
 #if TEST
         5;
@@ -29,13 +31,12 @@ internal sealed class RunParameters
         500;
 #endif
     public int OutDegreeMax { get; set; } = 3;
-    public string OutputPath { get; set; } = "./";
     public int CancellationSeconds { get; set; } = 600;
     public int MinMillisecondsToElapse { get; set; } = 1000;
     public int MinTimesToRun { get; set; } = 3;
 }
 
-internal class Benchmark
+internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 {
     private const string InstancesFile = "Instances.csv"; 
     private const string RunFile = "DelayConstraintShortestPath.csv";
@@ -49,22 +50,28 @@ internal class Benchmark
     /// <param name="writeOutput">Whether to write the output to a CSV file.</param>
     /// <param name="verbose">Whether to enable verbose output.</param>
     /// <param name="check">Whether to perform checks.</param>
-    internal static void Run(RunParameters parameters, bool writeOutput = false, bool measure = false
+    public void Run(BenchmarkParameters parameters, bool writeOutput = false, bool measure = false
 #if TEST
         , bool verbose = false, bool check = true
 #endif
         )
     {
-        var rand = parameters.Seed.HasValue ? new Random(parameters.Seed.Value) : new Random();
-        var generator = new Generator(rand);
+        var generator = new InputGenerator.DCSP.Generator(parameters.Seed
+#if TEST
+        , check
+#endif
+        );
+        CsvWriter<InstanceData> instance_csv_writer = new CsvWriter<InstanceData>(Path.Join(parameters.OutputPath, InstancesFile));
+        CsvWriter<RunData> run_csv_writer = new CsvWriter<RunData>(Path.Join(parameters.OutputPath, RunFile));
+        
         TimeSpan timespan_before_cancellation = TimeSpan.FromSeconds(parameters.CancellationSeconds);
         Stopwatch timer = new Stopwatch();
-        Solution? solution = null;
-        BaseSolver? baseSolver = null;
-
+        
+        BaseSolver? base_solver = null;
+        
         void PrintFailedCheck(string message)
         {
-            baseSolver?.PrintInput();
+            base_solver?.PrintInput();
             Console.WriteLine(message);
             Console.ReadLine();
         }
@@ -75,64 +82,40 @@ internal class Benchmark
             try
             {
                 // Generate a random layered DAG
-                int vars = rand.Next(parameters.VarsMin, parameters.VarsMax + 1);
-                var graphData = generator.GenerateLayeredDAG(vars + 1, vars, rand.Next(3, 2 * vars + 1), parameters.OutDegreeMax);
+                (InputData instance, GeneratorData generator_data) = generator.GenerateInstance(parameters.VarsMax, parameters.VarsMin, parameters.OutDegreeMax);
                 
-                Graph DAG = GraphBuilder.Build(graphData);
-
-                // Generate random weights and delays for the edges of the DAG
-                int weight_delay_correlation = rand.Next(0, 100);
-                int pow_edge_weight = 0, pow_edge_delay = 0;
-                (int[][] weight, int[][] delay) = generator.GenerateCosts(DAG,
-                    max_edge_weight: rand.Next(1, Math.Min(5000, DAG.number_of_edges)),
-                    max_edge_delay: rand.Next(1, Math.Min(5000, DAG.number_of_edges)),
-                    correlation: weight_delay_correlation / 100.0,
-                    out pow_edge_weight, out pow_edge_delay
-                    );
-                
-                // Calculate a delay threshold such that in most cases at least the shortest weight path is infeasible and at least one path is feasible.
-                // This ensures that the problem is non-trivial and requires the algorithm to find a solution within the given constraint.
-                // But also make it possible that the shortest weight path is feasible or that no path is feasible, to test the algorithm's ability to handle edge cases.
-                int ld = ShortestPath(DAG, delay);
-                int lw = ShortestPath(DAG, weight);
-                int dasw = DelayAlongShortestWeight(DAG, weight, delay);
-                int max_delay = rand.Next(ld - 1, dasw + 1);
-
-                Console.WriteLine($"Running graph with {DAG.number_of_layers} layers and max width {DAG.max_width}: {DAG.number_of_nodes} nodes");
-
-                string output_file_runs = Path.Join(parameters.OutputPath, RunFile);
-                string output_file_instances = Path.Join(parameters.OutputPath, InstancesFile);
-
-                if (writeOutput && graph_id == 1)
+                Console.WriteLine($"Running graph with {instance.number_of_layers} layers and max width {instance.max_width}: {instance.number_of_nodes} nodes");
+#if TEST
+                if (check)
                 {
-                    // instance identifier
-                    string headers_instances = "graph id";
-                    // graph topology
-                    headers_instances += ";nodes;edges;width;height";
-                    // problem difficulty: weight - delay correlation, delay tightness
-                    headers_instances += ";weight delay correlation;pow delay;pow weight;delay constraint limit;least delay;delay least weight path";
-                    // solution quality: optimality and duality gap
-                    headers_instances += ";unconstrained least weight;dual incumbent;dual solution;optimal solution";
-
-                    // instance and  solver identifier
-                    string headers_run = "graph id;solver";
-                    // performance
-                    headers_run += ";mean;standard deviation;time;runs;timed out";
-#if INSTRUMENTATION
-                    // instrumentation: number of labels and number of operations
-                    headers_run += ";iterations;number of labels;number of paths;number of ops";
-#endif
-                    File.WriteAllText(output_file_instances, headers_instances);
-                    File.WriteAllText(output_file_runs, headers_run);
+                    Input input = instance.CreateInput();
+                    if (ShortestPath(input.graph, input.weight) != instance.shortest_weight) { PrintFailedCheck($"New implementation for shortest unconstrained weight differs from old implementation"); }
+                    if (ShortestPath(input.graph, input.delay) != instance.least_delay) { PrintFailedCheck($"New implementation for least delay differs from old implementation"); }
+                    if (DelayAlongShortestWeight(input.graph, input.weight, input.delay) != instance.delay_along_shortest_weight) { PrintFailedCheck($"New implementation for delay along shortest weight differs from old implementation"); } 
                 }
-
-                string output_line_instances = $"{graph_id}";
-                // graph topology
-                output_line_instances += $";{DAG.number_of_nodes};{DAG.number_of_edges};{DAG.max_width};{DAG.number_of_layers}";
-                // problem difficulty: weight - delay
-                output_line_instances += $";{weight_delay_correlation};{pow_edge_delay};{pow_edge_weight};{max_delay};{ld};{dasw}";
-                // solution quality: optimality and duality gap
-                output_line_instances += $";{lw}";
+#endif
+                if (writeOutput)
+                {
+                    // write the problem instance to csv output
+                    instance_csv_writer.WriteRecord(new InstanceData()
+                    {
+                        graph_id = graph_id,
+                        // graph topology
+                        nodes = instance.number_of_nodes,
+                        edges = instance.number_of_edges,
+                        width = instance.max_width,
+                        height = instance.number_of_layers,
+                        // problem difficulty: weight - delay
+                        weight_delay_correlation = generator_data.weight_delay_correlation,
+                        pow_edge_delay = generator_data.pow_edge_delay,
+                        pow_edge_weight = generator_data.pow_edge_weight,
+                        delay_constraint_limit = instance.max_delay,
+                        least_delay = instance.least_delay,
+                        delay_along_least_weight_path = instance.delay_along_shortest_weight,
+                        // solution quality: optimality and duality gap
+                        unconstrained_least_weight = instance.shortest_weight
+                    });
+                }
 
                 // solve the dual problem as input for solvers that use the optimal dual multiplier
                 // and close the duality gap as phase two rather than working directly on weight
@@ -147,23 +130,17 @@ internal class Benchmark
                     double mean = 0.0;       // running mean
                     double m2 = 0.0;         // sum of squared deviations from the running mean
                     long ElapsedMilliseconds = 0;
-                    solution = null;
+                    Solution? solution = null;
                     do
                     {
-                        Input input = new Input()
-                        {
-                            graph = GraphBuilder.Build(graphData),
-                            weight = weight,
-                            delay = delay,
-                            max_delay = max_delay
-                        };
+                        Input input = instance.CreateInput();
 
                         var csp = new Ref.DualCuttingPlaneSolver(input
 #if TEST
                             , verbose: verbose, check: check
 #endif
                             );
-                        baseSolver = csp;
+                        base_solver = csp;
 
                         var cts = new CancellationTokenSource(timespan_before_cancellation);
                         try
@@ -192,7 +169,7 @@ internal class Benchmark
 
                     lambda = solution?.dual?.lambda ?? 0;
                     incumbent = solution?.primal?.weight ?? incumbent;
-                    double dual_opt = solution?.dual == null ? 0 : solution.dual.weight + solution.dual.lambda * (solution.dual.delay - max_delay);
+                    double dual_opt = solution?.dual == null ? 0 : solution.dual.weight + solution.dual.lambda * (solution.dual.delay - instance.max_delay);
 
                     Console.WriteLine($"Solved to lambda {lambda} and upper bound {dual_opt} in {mean / 1000}"
 #if INSTRUMENTATION
@@ -211,18 +188,31 @@ internal class Benchmark
                             : "")
 #endif
                     );
+
                     if (writeOutput)
                     {
-                        output_line_instances += $";{incumbent};{dual_opt}";
-
-                        string output_line_runs = $"{graph_id};dual kelley pd";
-                        // performance
-                        output_line_runs += $";{mean};{(number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : 0.0)};{ElapsedMilliseconds};{number_of_runs};{(IsCancelled ? 1 : 0)}";
+                        // record the dual results for this instance
+                        run_csv_writer.WriteRecord(new RunData()
+                        {
+                            graph_id = graph_id
+                            , solver = "dual kelley pd"
+                            // performance
+                            , mean = mean
+                            , standard_deviation = number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : null
+                            , time = ElapsedMilliseconds
+                            , runs = number_of_runs
+                            , timed_out = IsCancelled
+                            // solution
+                            , incumbent = incumbent
+                            , lower_bound = dual_opt
 #if INSTRUMENTATION
-                        // instrumentation: number of labels and number of operations
-                        output_line_runs += $";{solution?.counters?.iterations.ToString() ?? ""};{solution?.counters?.number_of_labels.ToString() ?? ""};{solution?.counters?.number_of_paths.ToString() ?? ""};{solution?.counters?.number_of_ops.ToString() ?? ""}";
+                            // instrumentation: number of labels and number of operations
+                            , iterations = solution?.counters?.iterations
+                            , number_of_labels = solution?.counters?.number_of_labels
+                            , number_of_paths = solution?.counters?.number_of_paths
+                            , number_of_ops = solution?.counters?.number_of_ops
 #endif
-                        File.AppendAllText(output_file_runs, Environment.NewLine + output_line_runs);
+                        });
                     }
 
                     timer.Reset();
@@ -241,16 +231,10 @@ internal class Benchmark
                     double mean = 0.0;       // running mean
                     double m2 = 0.0;         // sum of squared deviations from the running mean
                     long ElapsedMilliseconds = 0;
-                    solution = null;
+                    Solution? solution = null;
                     do
                     {
-                        Input input = new Input()
-                        {
-                            graph = GraphBuilder.Build(graphData),
-                            weight = weight,
-                            delay = delay,
-                            max_delay = max_delay
-                        };
+                        Input input = instance.CreateInput();
 
                         var cts = new CancellationTokenSource(timespan_before_cancellation);
                         try
@@ -264,7 +248,7 @@ internal class Benchmark
                                             , verbose: verbose, check: check
 #endif
                                             );
-                                        baseSolver = csp;
+                                        base_solver = csp;
                                         timer.Start();
                                         solution = csp.run_dfs_dual(lambda, incumbent, cts.Token);
                                         timer.Stop();
@@ -277,7 +261,7 @@ internal class Benchmark
                                             , verbose: verbose, check: check
 #endif
                                             );
-                                        baseSolver = csp;
+                                        base_solver = csp;
                                         timer.Start();
                                         solution = csp.run_dfs_dominance(cts.Token);
                                         timer.Stop();
@@ -290,7 +274,7 @@ internal class Benchmark
                                             , verbose: verbose, check: check
 #endif
                                             );
-                                        baseSolver = csp;
+                                        base_solver = csp;
                                         timer.Start();
                                         solution = csp.run_dfs_back_dominance(cts.Token);
                                         timer.Stop();
@@ -303,7 +287,7 @@ internal class Benchmark
                                             , verbose: verbose, check: check
 #endif
                                             );
-                                        baseSolver = csp;
+                                        base_solver = csp;
                                         timer.Start();
                                         solution = csp.run_dfs_delay_completion_equivalence(cts.Token);
                                         timer.Stop();
@@ -316,7 +300,7 @@ internal class Benchmark
                                             , verbose: verbose, check: check
 #endif
                                             );
-                                        baseSolver = csp;
+                                        base_solver = csp;
                                         timer.Start();
                                         solution = csp.run_dfs_weight_completion_equivalence(cts.Token);
                                         timer.Stop();
@@ -343,7 +327,7 @@ internal class Benchmark
                     }
                     while (measure && (timer.ElapsedMilliseconds <= parameters.MinMillisecondsToElapse || number_of_runs < parameters.MinTimesToRun) && !IsCancelled);
 
-                    Console.WriteLine($"{solver} found optimal path with weight {solution?.primal?.weight ?? 0} and delay no greater than {max_delay} in {mean / 1000}"
+                    Console.WriteLine($"{solver} found optimal path with weight {solution?.primal?.weight ?? 0} and delay no greater than {instance.max_delay} in {mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
                         + ((solution?.counters?.iterations ?? 0) != 0
@@ -365,12 +349,7 @@ internal class Benchmark
                     if (!f.HasValue && !IsCancelled)
                     {
                         f = (int?)solution?.feasibility ?? (int)Feasibility.undetermined;
-                        opt_weight = solution?.primal?.weight ?? 0;
-                        if (writeOutput)
-                        {
-                            output_line_instances += $";{opt_weight}";
-                            File.AppendAllText(output_file_instances, Environment.NewLine + output_line_instances);
-                        }
+                        opt_weight = solution?.primal?.weight;
                     }
                     else if (!IsCancelled)
                     {
@@ -387,15 +366,31 @@ internal class Benchmark
                             }
                         }
                     }
+                    
                     if (writeOutput)
                     {
-                        string output_line_runs = $"{graph_id};{solver}";
-                        // performance
-                        output_line_runs += $";{mean};{(number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : 0.0)};{ElapsedMilliseconds};{number_of_runs};{(IsCancelled ? 1 : 0)}";
+                        // record the run for this solver
+                        run_csv_writer.WriteRecord(new RunData()
+                            {
+                                graph_id = graph_id
+                                , solver = solver
+                                // performance
+                                , mean = mean
+                                , standard_deviation = number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : null
+                                , time = ElapsedMilliseconds
+                                , runs = number_of_runs
+                                , timed_out = IsCancelled
+                                // solution
+                                , incumbent = solution?.primal?.weight ?? 0
 #if INSTRUMENTATION
-                        output_line_runs += $";{solution?.counters?.iterations.ToString() ?? ""};{solution?.counters?.number_of_labels.ToString() ?? ""};{solution?.counters?.number_of_paths.ToString() ?? ""};{solution?.counters?.number_of_ops.ToString() ?? ""}";
+                                // counters
+                                , iterations = solution?.counters?.iterations
+                                , number_of_labels = solution?.counters?.number_of_labels
+                                , number_of_paths = solution?.counters?.number_of_paths
+                                , number_of_ops = solution?.counters?.number_of_ops
 #endif
-                        File.AppendAllText(output_file_runs, Environment.NewLine + output_line_runs);
+                            }
+                        );
                     }
                     timer.Reset();
                 }
@@ -406,7 +401,7 @@ internal class Benchmark
             }
         }
     }
-
+#if TEST
     /// <summary>
     /// calculate the path with least cost
     /// i.e. the shortest path for cost
@@ -506,4 +501,5 @@ internal class Benchmark
         // delay along the shortest weight path
         return delay_top[graph.terminal.index_in_layer];
     }
+#endif
 }

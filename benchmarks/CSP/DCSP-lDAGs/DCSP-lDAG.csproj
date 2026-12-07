@@ -17,6 +17,8 @@
     <ProjectReference Include="..\..\..\src\CSP\DCSP-lDAGs\DelayConstrainedShortestPath.csproj" />
     <ProjectReference Include="..\..\..\src\DataStructures\DataStructures.csproj" />
     <ProjectReference Include="..\..\Input\InputGenerator.csproj" />
+    <ProjectReference Include="..\..\Output\OutputWriter.csproj" />
+    <ProjectReference Include="..\..\Runner\Runner.csproj" />
   </ItemGroup>
 
   <ItemGroup>

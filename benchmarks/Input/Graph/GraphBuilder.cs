@@ -1,4 +1,4 @@
-﻿namespace InputGenerator.GraphGenerator;
+﻿namespace InputGenerator.Graph;
 
 using DataStructures;
 
@@ -9,8 +9,8 @@ public static class GraphBuilder
 {
     public static Graph Build(GraphData graphData)
     {
-        int[][] edges = graphData.Edges;
-        int[][] layers = graphData.Layers;
+        int[][] edges = graphData.edges;
+        int[][] layers = graphData.layers;
 
         // initialize the graph with number of layers
         Layer[] graph = new Layer[layers.Length];

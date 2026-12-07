@@ -490,14 +490,14 @@ public abstract class BaseSolver
         }
         Console.WriteLine($"int max_delay = {max_delay};");
     }
-
+#if TEST
     protected void PrintFailedCheck(string message)
     {
         PrintInput();
         Console.WriteLine(message);
         Console.ReadLine();
     }
-
+#endif
 #if PRINT_PROGRESS
     protected virtual void PrintStart()
     {

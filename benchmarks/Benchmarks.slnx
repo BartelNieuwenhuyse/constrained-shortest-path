@@ -11,5 +11,7 @@
     <Project Path="../src/CSP/DCSP-lDAGs/DelayConstrainedShortestPath.csproj" />
     <Project Path="../src/DataStructures/DataStructures.csproj" />
     <Project Path="Input/InputGenerator.csproj" />
+    <Project Path="Output/OutputWriter.csproj" />
+    <Project Path="Runner/Runner.csproj" />
   </Folder>
 </Solution>

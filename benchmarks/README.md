@@ -2,7 +2,7 @@
 
 This directory contains the benchmarking application for the delay-constrained shortest path solvers implemented for layered DAGs. The goal of the runner is to generate many random instances, solve them with several algorithm variants, and record timings and algorithm metrics in a reproducible way.
 
-This documentation describes the measurement harness, not the reference algorithm implementation also living in this folder. The novel solver implementation lives in the [src/](../src/) directory. These reference and novel algorithms are described in the [docs/](../docs/) directory. Here the problem generation, benchmark and instrumentation execution, and result collection is described.
+This documentation describes the measurement harness, not the algorithm implementations. The reference and novel algorithms are described in the [docs/](../docs/) directory. The algorithm implementations live in the [src/](../src/) directory (novel algorithms) and also in this directory (reference algorithms). This document describes the problem generation, benchmark and instrumentation execution, and result collection.
 
 ## What the runner does
 
@@ -21,7 +21,7 @@ The benchmark is designed for empirical evaluation and performance comparison ra
 
 ## Build
 
-Use the project file under the benchmark folder:
+Use the project file under the `CSP/DCSP-lDAGs/` folder:
 
 ```bash
 dotnet build benchmarks/CSP/DCSP-lDAGs/DCSP-lDAG.csproj -c Benchmark
@@ -112,13 +112,14 @@ Each row records:
 
 - graph topology: node count, edge count, layer width, number of layers
 - instance difficulty: weight-delay correlation, powers used to skew weight and delay, delay constraint limit, least delay, and delay along the shortest-weight path
-- solution quality: unconstrained shortest weight, dual incumbent, dual solution, and the optimal solution reported by the solvers
+- solution quality: unconstrained shortest weight
 
 ### DelayConstraintShortestPath.csv
 
 Each row records:
 
 - solver timings: per solver mean run time, standard deviation of runs, elapsed time, run count, and timeout flag
+- solver solution: incumbent (optimum for exact solvers, or an upper bound for the dual solvers) and lower bound for dual solvers
 
 When `INSTRUMENTATION` is enabled, additional columns are appended for:
 

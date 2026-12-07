@@ -1,7 +1,4 @@
-﻿using DataStructures;
-using InputGenerator.GraphGenerator;
-
-namespace InputGenerator;
+﻿namespace InputGenerator.Graph;
 
 public class Generator(Random rand)
 {
@@ -70,44 +67,5 @@ public class Generator(Random rand)
         }
 
         return new GraphData(edges, layers);
-    }
-
-    public (int[][], int[][]) GenerateCosts(Graph graph, int max_edge_weight, int max_edge_delay, double correlation, out int pow_edge_weight, out int pow_edge_delay)
-    {
-        // assign random weights on edges
-        int[][] weight = new int[graph.number_of_nodes][];
-        for (int i = 0, j; i < weight.Length; i++)
-        {
-            weight[i] = new int[graph.nodes[i].number_of_edges_out];
-            for (j = 0; j < weight[i].Length; ++j)
-            {
-                weight[i][j] = rand.Next(0, max_edge_weight);
-            }
-        }
-
-        // assign random delays on edges
-        int[][] delay = new int[graph.number_of_nodes][];
-        for (int i = 0, j; i < delay.Length; i++)
-        {
-            delay[i] = new int[graph.nodes[i].number_of_edges_out];
-            for (j = 0; j < delay[i].Length; ++j)
-            {
-                delay[i][j] = (int)(correlation * (max_edge_weight - weight[i][j]) + (1 - correlation) * rand.Next(0, max_edge_delay));
-            }
-        }
-
-        pow_edge_weight = rand.Next(1, 3);
-        for (int k = 1, i, j; k < pow_edge_weight; k++)
-            for (i = 0; i < weight.Length; ++i)
-                for (j = 0; j < weight[i].Length; ++j)
-                    weight[i][j] *= weight[i][j];
-
-        pow_edge_delay = rand.Next(1, 3);
-        for (int k = 1, i, j; k < pow_edge_delay; k++)
-            for (i = 0; i < delay.Length; ++i)
-                for (j = 0; j < delay[i].Length; ++j)
-                    delay[i][j] *= delay[i][j];
-
-        return (weight, delay);
     }
 }
