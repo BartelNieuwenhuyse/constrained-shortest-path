@@ -1,5 +1,5 @@
 ﻿// Benchmark runs for the Delay Constrained Shortest Path (DCSP) on layered acyclic digraph (lDAG) (DCSPonlDAGs) problem.
-// The program generates random lDAGs and measures the performance of various DCSP algorithms
+// The program generates random lDAGs and measures the performance of various DCSP exact algorithms
 
 using CSP.DCSP_lDAGs;
 using Runner;

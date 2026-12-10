@@ -10,8 +10,8 @@ Solvers that solve the dual problem are described in [Lagrange-Dual](Lagrange-Du
 
 | Solver name | Variant | Code entry point |
 | ----------- | ------- | ---------------- |
-| kelley | LARAC | run_kelley |
-| kelley_pd | LARAC with tie-breaking | run_kelley_pd |
+| larac | LARAC | run_kelley |
+| larac_tie | LARAC with tie-breaking | run_kelley_pd |
 
 ### Depth first label setting
 
@@ -66,7 +66,7 @@ The following metrics express the problem difficulty:
 
 Run times in milliseconds of the dual solvers:
 
-| Id | kelley pd |
+| Id | larac tie |
 | -- | --------- |
 | 2 | 3.64 |
 | 3 | 0.8978 |
@@ -78,7 +78,7 @@ Run times in milliseconds of the dual solvers:
 
 Number of paths:
 
-| Id | kelley pd |
+| Id | larac tie |
 | -- | --------- |
 | 2 | 14 |
 | 3 | 15 |
@@ -116,7 +116,7 @@ Label count:
 | 14 | 2 137 | 8 976 433 | 3 408 107 | - | 1 655 053 |
 | 18 | 171 | 25 125 | 21 484 | - | 21 032 |
 
-The **dual-based solver** (`kelley_pd` combined with `dfs_dual`) outperforms the direct search variants, often by orders of magnitude, in our delay-constrained setting. Solving the dual over a single constraint is a relatively easy problem: Kelley's method converges in 12–17 cuts on all instances, independent of size, and the remaining duality gap is small. Together with the data-structure-free depth-first search, this explains `dfs_dual`'s performance. Open questions remain in how far the other solvers can close the gap when combined with Lagrangian pruning (or merely warm-started with the dual incumbent), and in how far this carries over to multiple resources, where the dual becomes harder to solve and duality gaps grow — though label setting suffers from exponential growth there as well.
+The **dual-based solver** (`larac_tie` combined with `dfs_dual`) outperforms the direct search variants, often by orders of magnitude, in our delay-constrained setting. Solving the dual over a single constraint is a relatively easy problem: Kelley's method converges in 12–17 cuts on all instances, independent of size, and the remaining duality gap is small. Together with the data-structure-free depth-first search, this explains `dfs_dual`'s performance. Open questions remain in how far the other solvers can close the gap when combined with Lagrangian pruning (or merely warm-started with the dual incumbent), and in how far this carries over to multiple resources, where the dual becomes harder to solve and duality gaps grow — though label setting suffers from exponential growth there as well.
 
 Comparing the two **dominance-based solvers**, backward dominance uses 1.2–3.4× fewer labels, with the largest gains on the hardest instances (#4, #9, #12, #14). On the two easiest instances (#2, #18) fewer labels does not translate into faster runs — the post-recursion implementation (first recurse all edges, then derive the dominators) adds overhead.
 

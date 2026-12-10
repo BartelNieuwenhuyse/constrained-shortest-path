@@ -6,6 +6,7 @@
   </Configurations>
   <Folder Name="/Benchmarks/">
     <Project Path="CSP/DCSP-lDAGs/DCSP-lDAG.csproj" />
+    <Project Path="CSP/DCSP-lDAGs-Dual/DCSP-lDAG-Dual.csproj" />
   </Folder>
   <Folder Name="/Libs/">
     <Project Path="../src/CSP/DCSP-lDAGs/DelayConstrainedShortestPath.csproj" />

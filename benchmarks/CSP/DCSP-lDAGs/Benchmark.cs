@@ -12,25 +12,17 @@ namespace CSP.DCSP_lDAGs;
 
 public class BenchmarkParameters : RunParameters 
 {
-    public int MaxRuns { get; set; } = int.MaxValue;
     public string[] Solvers { get; set; } = [
 #if TEST
         "dfs_dual", "dfs_dom", "dfs_back_dom", "dfs_eq", "dfs_eq_weight"
 #endif
     ];
-    public int VarsMin { get; set; } =
-#if TEST
-        5;
-#else
-        50;
-#endif
-    public int VarsMax { get; set; } =
-#if TEST
-        10;
-#else
-        500;
-#endif
-    public int OutDegreeMax { get; set; } = 3;
+
+    public string DualSolver { get; set; } = "larac_tie";
+
+    public GeneratorParameters Generator = new GeneratorParameters();
+    
+    public int MaxRuns { get; set; } = int.MaxValue;
     public int CancellationSeconds { get; set; } = 600;
     public int MinMillisecondsToElapse { get; set; } = 1000;
     public int MinTimesToRun { get; set; } = 3;
@@ -56,7 +48,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 #endif
         )
     {
-        var generator = new InputGenerator.DCSP.Generator(parameters.Seed
+        var generator = new Generator(parameters.Seed
 #if TEST
         , check
 #endif
@@ -82,7 +74,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
             try
             {
                 // Generate a random layered DAG
-                (InputData instance, GeneratorData generator_data) = generator.GenerateInstance(parameters.VarsMax, parameters.VarsMin, parameters.OutDegreeMax);
+                (InputData instance, GeneratorData generator_data) = generator.GenerateInstance(parameters.Generator);
                 
                 Console.WriteLine($"Running graph with {instance.number_of_layers} layers and max width {instance.max_width}: {instance.number_of_nodes} nodes");
 #if TEST
@@ -122,7 +114,8 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                 double lambda;
                 int incumbent = int.MaxValue;
                 {
-                    Console.WriteLine("Run kelley primal dual to determine optimal lambda for duality gap closing.");
+                    string dual_solver = parameters.DualSolver;
+                    Console.WriteLine($"Run {dual_solver} to determine optimal lambda for duality gap closing.");
 
                     // measure the number of times the problem can be solved within min_milliseconds_to_elapse
                     int number_of_runs = 0;
@@ -135,19 +128,42 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                     {
                         Input input = instance.CreateInput();
 
-                        var csp = new Ref.DualCuttingPlaneSolver(input
-#if TEST
-                            , verbose: verbose, check: check
-#endif
-                            );
-                        base_solver = csp;
-
                         var cts = new CancellationTokenSource(timespan_before_cancellation);
                         try
                         {
-                            timer.Start();
-                            solution = csp.run_kelley_pd(cts.Token);
-                            timer.Stop();
+                            switch (dual_solver)
+                            {
+                                case "larac":
+                                    {
+                                        var csp = new Ref.DualCuttingPlaneSolver(input
+#if TEST
+                                           , verbose: verbose, check: check
+#endif
+                                        ); 
+                                        base_solver = csp;
+                                        timer.Start();
+                                        solution = csp.run_kelley(cts.Token);
+                                        timer.Stop();
+                                        break;
+                                    }
+                                case "larac_tie":
+                                    {
+                                        var csp = new Ref.DualCuttingPlaneSolver(input
+#if TEST
+                                            , verbose: verbose, check: check
+#endif
+                                        ); 
+                                        base_solver = csp;
+                                        timer.Start();
+                                        solution = csp.run_kelley_pd(cts.Token);
+                                        timer.Stop();
+                                        break;
+                                    }
+                                default:
+                                    {
+                                        throw new ArgumentException($"Unknown dual solver {dual_solver}");
+                                    }
+                            }
                         }
                         catch (OperationCanceledException)
                         {
@@ -169,9 +185,9 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 
                     lambda = solution?.dual?.lambda ?? 0;
                     incumbent = solution?.primal?.weight ?? incumbent;
-                    double dual_opt = solution?.dual == null ? 0 : solution.dual.weight + solution.dual.lambda * (solution.dual.delay - instance.max_delay);
+                    double dual_opt = solution?.dual?.lower_bound(instance.max_delay) ?? 0.0;
 
-                    Console.WriteLine($"Solved to lambda {lambda} and upper bound {dual_opt} in {mean / 1000}"
+                    Console.WriteLine($"Solved to lambda {lambda}, lower bound {dual_opt} and upper bound {incumbent} in {mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
                         + ((solution?.counters?.iterations ?? 0) != 0
@@ -195,7 +211,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                         run_csv_writer.WriteRecord(new RunData()
                         {
                             graph_id = graph_id
-                            , solver = "dual kelley pd"
+                            , solver = dual_solver
                             // performance
                             , mean = mean
                             , standard_deviation = number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : null
@@ -305,6 +321,10 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                                         solution = csp.run_dfs_weight_completion_equivalence(cts.Token);
                                         timer.Stop();
                                         break;
+                                    }
+                                default:
+                                    {
+                                        throw new ArgumentException($"Unknown solver {solver}");
                                     }
                             }
                         }

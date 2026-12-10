@@ -1,0 +1,7 @@
+﻿{
+  "seed": null,
+  "solvers": [
+    "larac",
+    "larac_tie"
+  ]
+}

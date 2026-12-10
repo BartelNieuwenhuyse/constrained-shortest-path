@@ -26,7 +26,10 @@ public enum Feasibility
 /// <summary>
 /// Solution
 /// </summary>
-public sealed record DualSolution(int weight, int delay, double lambda);
+public sealed record DualSolution(int weight, int delay, double lambda)
+{
+    public double lower_bound(int max_delay) => weight + lambda * (delay - max_delay);
+}
 
 public sealed record PrimalSolution(int weight, int delay, Edge[] path);
 #if INSTRUMENTATION

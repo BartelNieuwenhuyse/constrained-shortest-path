@@ -1,8 +1,8 @@
 # Benchmark runner for layered-DAG DCSP
 
-This directory contains the benchmarking application for the delay-constrained shortest path solvers implemented for layered DAGs. The goal of the runner is to generate many random instances, solve them with several algorithm variants, and record timings and algorithm metrics in a reproducible way.
+This directory contains the benchmarking applications for the delay-constrained shortest path solvers. The goal of the runner is to generate many random instances, solve them with several algorithm variants, and record timings and algorithm metrics in a reproducible way.
 
-This documentation describes the measurement harness, not the algorithm implementations. The reference and novel algorithms are described in the [docs/](../docs/) directory. The algorithm implementations live in the [src/](../src/) directory (novel algorithms) and also in this directory (reference algorithms). This document describes the problem generation, benchmark and instrumentation execution, and result collection.
+This documentation describes the measurement harness, not the algorithm implementations. The reference and novel algorithms are described in the [docs/](../docs/) directory. The algorithm implementations live in the [src/](../src/) directory. This document describes the problem generation, benchmark and instrumentation execution, and result collection.
 
 ## What the runner does
 
@@ -73,17 +73,14 @@ The runner reads a JSON object using case-insensitive property names, so `camelC
 ```json
 {
   "seed": null,
+  "dualSolver": "larac_tie",
   "solvers": [
     "dfs_dual",
     "dfs_dom",
     "dfs_back_dom",
     "dfs_eq",
     "dfs_eq_weight"
-  ],
-  "outputPath": "./",
-  "cancellationSeconds": 600,
-  "minMillisecondsToElapse": 1000,
-  "minTimesToRun": 3
+  ]
 }
 ```
 
@@ -91,10 +88,17 @@ Key fields:
 
 - `seed`: random seed used for reproducible generation. If omitted or set to null, a random seed is chosen.
 - `maxRuns`: maximum number of graph instances to generate; default is `int.MaxValue` when not specified.
-- `solvers`: list of solver names to benchmark. Defaults to an empty list (no solvers) in `Release` and `Benchmark` builds. The dual solver (`kelley_pd`) always runs first on every instance, as its lambda and incumbent are input to `dfs_dual`; it cannot be selected here.
-- `varsMin`: minimum graph height for generated instances; default is 50 (5 in `Debug`).
-- `varsMax`: maximum graph height for generated instances; default is 500 (10 in `Debug`).
-- `outDegreeMax`: maximum number of edges out of any node in the generated graph instances (minimal = 1); default is 3.
+- `dualSolver`: dual solver to obtain a lambda and incumbent to be used as input to exact solvers that make use of it; default is larac_tie
+- `solvers`: list of solver names to benchmark. Defaults to an empty list (no solvers) in `Release` and `Benchmark` builds.
+- `generator`:
+  - `varsMin`: minimum graph height for generated instances; default is 50 (5 in `Debug`).
+  - `varsMax`: maximum graph height for generated instances; default is 500 (10 in `Debug`).
+  - `outDegreeMax`: maximum number of edges out of any node in the generated graph instances (minimal = 1); default is 3.
+  - `maxWidth`: maximum graph width for generated instances; default is (2 * Height + 1) (minimal = 3)
+  - `maxEdgeWeight`: generated edge weights will not exceed this value; default 5000
+  - `maxEdgeDelay`: generated edge delays will not exceed this value; default 5000
+  - `maxPowEdgeWeight`: weights on edges are randomly generated and then raised to a power at most this value; default 3
+  - `maxPowEdgeDelay`: delays on edges are randomly generated and then raised to a power at most this value; default 3
 - `outputPath`: directory where the CSV output and run metadata are written; default is `./`.
 - `cancellationSeconds`: timeout for each solver invocation; default is 600.
 - `minMillisecondsToElapse`: minimum elapsed measurement before the runner stops repeating a solver; default is 1000.

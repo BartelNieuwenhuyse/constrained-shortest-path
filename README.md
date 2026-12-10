@@ -29,8 +29,8 @@ Actively under development, and best understood as a research prototype rather t
 
 ## Repository structure
 
-- `src/` — implementation code of the novel contributions
-- `benchmarks/` — console apps for benchmarking, plus reference implementations
+- `src/` — implementation code of the novel contributions, plus reference implementations
+- `benchmarks/` — console apps for benchmarking
 - `docs/` — formal problem definitions and algorithm documentation
 
 ## Getting started

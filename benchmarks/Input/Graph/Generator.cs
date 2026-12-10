@@ -1,12 +1,47 @@
 ﻿namespace InputGenerator.Graph;
 
+public class GeneratorParameters
+{
+    /// <summary>
+    /// min number of layers in the generated graph
+    /// </summary>
+    public int VarsMin { get; set; } =
+#if TEST
+        5;
+#else
+        50;
+#endif
+    /// <summary>
+    /// max number of layers in the generated graph
+    /// </summary>
+    public int VarsMax { get; set; } =
+#if TEST
+        10;
+#else
+        500;
+#endif
+    /// <summary>
+    /// maximum number of nodes on a single layer
+    /// defaulted relative to the height (number of layers) if null
+    /// </summary>
+    public int? MaxWidth { get; set; } = null;
+    
+    /// <summary>
+    /// max number of outgoing edges per node (min = 1)
+    /// </summary>
+    public int OutDegreeMax { get; set; } = 5;
+}
+
 public class Generator(Random rand)
 {
-    public GraphData GenerateLayeredDAG(int vars_max = 15, int vars_min = 5, int max_width = 10, int out_degree_max = 5)
+    public GraphData GenerateLayeredDAG(GeneratorParameters parameters)
     {
-        // create a DAG
-        int vars = rand.Next(vars_min, vars_max);  // number of layers - 1
+        // Graph size
+        int vars = rand.Next(parameters.VarsMin, parameters.VarsMax + 1);  // number of layers - 1
+        int max_width = parameters.MaxWidth ?? rand.Next(3, 2 * vars + 1); // maximum number of nodes on a single layer
+        int out_degree_max = parameters.OutDegreeMax;                      // maximum edges out of any node
 
+        // create a DAG
         int[] buckets = new int[max_width];
         List<List<int>> arcs = new List<List<int>>();
         int[][] layers = new int[vars + 1][];

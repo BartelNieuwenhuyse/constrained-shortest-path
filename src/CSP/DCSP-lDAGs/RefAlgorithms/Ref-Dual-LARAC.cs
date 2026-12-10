@@ -306,16 +306,18 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 #endif
             // calculate shortest aggregated cost path with new lambda
             double path_aggregated_cost = equality_graph(lambda, equality_subgraph);
+            delay = path_delay_from_first_edge();
+            int weight = path_weight_from_first_edge();
 #if INSTRUMENTATION
             ++counters.number_of_paths; // path for new lambda estimate
 #endif
 #if TEST
             if (verbose) { Console.WriteLine($"lower bound: {path_aggregated_cost - lambda * max_delay}"); }
 #endif
-            if (IsEqual(path_aggregated_cost, weight_path_weight + lambda * weight_path_delay))
+            if (IsEqual(weight + lambda * delay, weight_path_weight + lambda * weight_path_delay))
             {
                 // optimum reached
-                if (path_delay_from_first_edge() > max_delay)
+                if (delay > max_delay)
                 {
                     least_delay_on_equality_graph(equality_subgraph); // get (back to) the feasible solution on the equality graph
 #if INSTRUMENTATION
@@ -327,13 +329,12 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             }
 
             // check if path is feasible or infeasible
-            delay = path_delay_from_first_edge();
-
             if (delay > max_delay)
             {
                 // new path is infeasible
                 // get the least infeasible path on the equality graph
                 delay = least_delay_on_equality_graph(equality_subgraph);
+                weight = path_weight_from_first_edge();
 #if INSTRUMENTATION
                 ++counters.number_of_paths; // path on equality graph
 #endif
@@ -343,13 +344,13 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
                 if (delay <= max_delay)
                 {
                     // there is a infeasible and feasible path on the equality graph: optimum reached
-                    set_dual_solution(path_weight_from_first_edge(), delay, lambda);
+                    set_dual_solution(weight, delay, lambda);
                     break;
                 }
 
                 // update weight path
                 weight_path_delay = delay;
-                weight_path_weight = path_weight_from_first_edge();
+                weight_path_weight = weight;
 #if TEST
                 if (check)
                 {
@@ -366,7 +367,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             {
                 // new path is feasible
                 // get the lowest cost path on the equality graph
-                int weight = shortest_weight_on_equality_graph(equality_subgraph);
+                weight = shortest_weight_on_equality_graph(equality_subgraph);
                 delay = path_delay_from_first_edge();
 #if INSTRUMENTATION
                 ++counters.number_of_paths; // path on equality graph
