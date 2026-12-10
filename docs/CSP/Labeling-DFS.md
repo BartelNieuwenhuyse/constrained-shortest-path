@@ -104,7 +104,7 @@ L = max over all edges(successor L - edge.delay)
 
 The solution is the completion weight of the interval returned for label (0,0) at the source.
 
-By analogy to [Behle, 2007] the label transition graph emerging from this algorithm is an exact and minimal representation of all feasible paths for the constrained path problem.
+With infeasible intervals (and incident edges) removed, the label transition graph – with the intervals as nodes and label expansions as edges – represents the feasible space exactly: its source-to-terminal paths are precisely the feasible source-to-terminal paths of the original graph. The delay-completion equivalence is exact within a node: any two labels within one interval share the same feasible completion subgraph. Equivalence is however tested only within a single node of the original graph, not across isomorphic subgraphs rooted at different nodes. So the label graph is not minimal.
 
 ### Weight completion equivalence
 
@@ -134,7 +134,7 @@ Intervals in this variant are not static. The lower bound $L$ may initially be s
 
 A worked out example can be found in [example-1](examples/Example-1-DFS.md#completion-equivalence).
 
-## Backward dominance pruning
+## Back-propagated pruning
 
 The traditional dominance pruning maintains a set of non-dominated labels at each node. New labels that arrive at this node are compared to the existing set for dominance. If dominated by at least one label in the set, the new label is not expanded further. If not dominated by any label in the set, the new label is added to the set and expanded further along outgoing edges.
 
