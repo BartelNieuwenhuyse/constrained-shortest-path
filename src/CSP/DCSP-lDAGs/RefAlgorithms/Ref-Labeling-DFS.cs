@@ -1,4 +1,4 @@
-namespace DelayConstrainedShortestPath.References;
+namespace DelayConstrainedShortestPath.RefAlgorithms;
 
 using DataStructures;
 using DelayConstrainedShortestPath;

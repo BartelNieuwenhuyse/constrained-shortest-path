@@ -1,4 +1,4 @@
-namespace DelayConstrainedShortestPath;
+namespace DelayConstrainedShortestPath.Algorithms;
 
 using DataStructures;
 

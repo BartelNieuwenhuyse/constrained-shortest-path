@@ -2,7 +2,8 @@
 using OutputWriter;
 using OutputWriter.DCSP;
 using DelayConstrainedShortestPath;
-using Ref = DelayConstrainedShortestPath.References;
+using DelayConstrainedShortestPath.Algorithms;
+using Ref = DelayConstrainedShortestPath.RefAlgorithms;
 using Runner;
 
 namespace CSP.DCSP_lDAGs;
@@ -16,9 +17,9 @@ public class BenchmarkParameters : RunParameters
     ];
     public string DualSolver { get; set; } = "larac_tie";
 
-    public GeneratorParameters Generator = new GeneratorParameters();
+    public readonly GeneratorParameters Generator = new GeneratorParameters();
     public int MaxRuns { get; set; } = int.MaxValue;
-    public TimerParameters TimedRunner =  new TimerParameters();
+    public readonly TimerParameters TimedRunner =  new TimerParameters();
 }
 
 internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
@@ -33,8 +34,10 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
     /// <param name="parameters">The run parameters.</param>
     /// <param name="measure">Whether to measure the performance of the algorithms.</param>
     /// <param name="writeOutput">Whether to write the output to a CSV file.</param>
+#if TEST
     /// <param name="verbose">Whether to enable verbose output.</param>
     /// <param name="check">Whether to perform checks.</param>
+#endif
     public void Run(BenchmarkParameters parameters, bool writeOutput = false, bool measure = false
 #if TEST
         , bool verbose = false, bool check = true
@@ -164,17 +167,17 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                     Console.WriteLine($"Solved to lambda {lambda}, lower bound {dual_opt} and upper bound {incumbent} in {measurement.mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
-                        + ((solution?.counters?.iterations ?? 0) != 0
-                            ? $" {solution?.counters?.iterations} iterations"
+                        + ((solution?.counters.iterations ?? 0) != 0
+                            ? $" {solution?.counters.iterations} iterations"
                             : "")
-                        + ((solution?.counters?.number_of_paths ?? 0) != 0
-                            ? $" {solution?.counters?.number_of_paths} paths"
+                        + ((solution?.counters.number_of_paths ?? 0) != 0
+                            ? $" {solution?.counters.number_of_paths} paths"
                             : "")
-                        + ((solution?.counters?.number_of_labels ?? 0) != 0
-                            ? $" {solution?.counters?.number_of_labels} labels"
+                        + ((solution?.counters.number_of_labels ?? 0) != 0
+                            ? $" {solution?.counters.number_of_labels} labels"
                             : "")
-                        + ((solution?.counters?.number_of_ops ?? 0) != 0
-                            ? $" {solution?.counters?.number_of_ops} ops"
+                        + ((solution?.counters.number_of_ops ?? 0) != 0
+                            ? $" {solution?.counters.number_of_ops} ops"
                             : "")
 #endif
                     );
@@ -197,10 +200,10 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                             , lower_bound = dual_opt
 #if INSTRUMENTATION
                             // instrumentation: number of labels and number of operations
-                            , iterations = solution?.counters?.iterations
-                            , number_of_labels = solution?.counters?.number_of_labels
-                            , number_of_paths = solution?.counters?.number_of_paths
-                            , number_of_ops = solution?.counters?.number_of_ops
+                            , iterations = solution?.counters.iterations
+                            , number_of_labels = solution?.counters.number_of_labels
+                            , number_of_paths = solution?.counters.number_of_paths
+                            , number_of_ops = solution?.counters.number_of_ops
 #endif
                         });
                     }
@@ -208,7 +211,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 
                 // solve the primal problem
                 int? f = null;
-                double? opt_weight = null;
+                int? opt_weight = null;
                 foreach (string solver in parameters.Solvers)
                 {
                     Console.WriteLine($"Delay constrained least cost using {solver}");
@@ -322,17 +325,17 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                     Console.WriteLine($"{solver} found optimal path with weight {solution?.primal?.weight ?? 0} and delay no greater than {instance.max_delay} in {measurement.mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
-                        + ((solution?.counters?.iterations ?? 0) != 0
-                        ? $" {solution?.counters?.iterations} iterations"
+                        + ((solution?.counters.iterations ?? 0) != 0
+                        ? $" {solution?.counters.iterations} iterations"
                         : "")
-                        + ((solution?.counters?.number_of_paths ?? 0) != 0
-                        ? $" {solution?.counters?.number_of_paths} paths"
+                        + ((solution?.counters.number_of_paths ?? 0) != 0
+                        ? $" {solution?.counters.number_of_paths} paths"
                         : "")
-                        + ((solution?.counters?.number_of_labels ?? 0) != 0
-                        ? $" {solution?.counters?.number_of_labels} labels"
+                        + ((solution?.counters.number_of_labels ?? 0) != 0
+                        ? $" {solution?.counters.number_of_labels} labels"
                         : "")
-                        + ((solution?.counters?.number_of_ops ?? 0) != 0
-                        ? $" {solution?.counters?.number_of_ops} ops"
+                        + ((solution?.counters.number_of_ops ?? 0) != 0
+                        ? $" {solution?.counters.number_of_ops} ops"
                         : "")
 #endif
                         );
@@ -376,10 +379,10 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                                 , incumbent = solution?.primal?.weight ?? 0
 #if INSTRUMENTATION
                                 // counters
-                                , iterations = solution?.counters?.iterations
-                                , number_of_labels = solution?.counters?.number_of_labels
-                                , number_of_paths = solution?.counters?.number_of_paths
-                                , number_of_ops = solution?.counters?.number_of_ops
+                                , iterations = solution?.counters.iterations
+                                , number_of_labels = solution?.counters.number_of_labels
+                                , number_of_paths = solution?.counters.number_of_paths
+                                , number_of_ops = solution?.counters.number_of_ops
 #endif
                             }
                         );
@@ -407,7 +410,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 
         public void Run(CancellationToken token)
         {
-            solution = method(_solver, token);
+            solution = method(_solver!, token);
         }
     }
     
