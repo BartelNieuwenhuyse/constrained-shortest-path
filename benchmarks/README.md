@@ -87,6 +87,7 @@ The runner reads a JSON object using case-insensitive property names, so `camelC
 Key fields:
 
 - `seed`: random seed used for reproducible generation. If omitted or set to null, a random seed is chosen.
+- `outputPath`: directory where the CSV output and run metadata are written; default is `./`.
 - `maxRuns`: maximum number of graph instances to generate; default is `int.MaxValue` when not specified.
 - `dualSolver`: dual solver to obtain a lambda and incumbent to be used as input to exact solvers that make use of it; default is larac_tie
 - `solvers`: list of solver names to benchmark. Defaults to an empty list (no solvers) in `Release` and `Benchmark` builds.
@@ -99,16 +100,16 @@ Key fields:
   - `maxEdgeDelay`: generated edge delays will not exceed this value; default 5000
   - `maxPowEdgeWeight`: weights on edges are randomly generated and then raised to a power at most this value; default 3
   - `maxPowEdgeDelay`: delays on edges are randomly generated and then raised to a power at most this value; default 3
-- `outputPath`: directory where the CSV output and run metadata are written; default is `./`.
-- `cancellationSeconds`: timeout for each solver invocation; default is 600.
-- `minMillisecondsToElapse`: minimum elapsed measurement before the runner stops repeating a solver; default is 1000.
-- `minTimesToRun`: minimum repeat count before the runner stops repeating a solver; default is 3.
+- `timedRunner`:
+  - `cancellationSeconds`: timeout for each solver invocation; default is 600.
+  - `minMillisecondsToElapse`: minimum elapsed measurement before the runner stops repeating a solver; default is 1000.
+  - `minTimesToRun`: minimum repeat count before the runner stops repeating a solver; default is 3.
 
 The available solver names are described in the [benchmarks](../docs/CSP/Benchmarks.md) documentation page.
 
 ## Output
 
-The benchmark application creates a unique run directory under `outputPath` and writes semicolon-separated CSV files named `Instances.csv` and `DelayConstraintShortestPath.csv` into this directory. It also writes `metadata.json` and `runparameters.json`. The latter contains the full parameter set used for that run.
+The benchmark application creates a unique run directory under `outputPath` and writes semicolon-separated CSV files named `Instances.csv` and `DCSP-lDAGs.csv` into this directory. It also writes `metadata.json` and `runparameters.json`. The latter contains the full parameter set used for that run.
 
 ### Instances.csv
 
@@ -118,7 +119,7 @@ Each row records:
 - instance difficulty: weight-delay correlation, powers used to skew weight and delay, delay constraint limit, least delay, and delay along the shortest-weight path
 - solution quality: unconstrained shortest weight
 
-### DelayConstraintShortestPath.csv
+### DCSP-lDAGs.csv
 
 Each row records:
 

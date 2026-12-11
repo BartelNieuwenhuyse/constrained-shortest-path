@@ -3,10 +3,7 @@ using OutputWriter;
 using OutputWriter.DCSP;
 using DelayConstrainedShortestPath;
 using Ref = DelayConstrainedShortestPath.References;
-using System.Diagnostics;
 using Runner;
-
-using DataStructures;
 
 namespace CSP.DCSP_lDAGs;
 
@@ -17,21 +14,17 @@ public class BenchmarkParameters : RunParameters
         "dfs_dual", "dfs_dom", "dfs_back_dom", "dfs_eq", "dfs_eq_weight"
 #endif
     ];
-
     public string DualSolver { get; set; } = "larac_tie";
 
     public GeneratorParameters Generator = new GeneratorParameters();
-    
     public int MaxRuns { get; set; } = int.MaxValue;
-    public int CancellationSeconds { get; set; } = 600;
-    public int MinMillisecondsToElapse { get; set; } = 1000;
-    public int MinTimesToRun { get; set; } = 3;
+    public TimerParameters TimedRunner =  new TimerParameters();
 }
 
 internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 {
     private const string InstancesFile = "Instances.csv"; 
-    private const string RunFile = "DelayConstraintShortestPath.csv";
+    private const string RunFile = "DCSP-lDAGs.csv";
 
     /// <summary>
     /// Runs the benchmark for the Delay Constrained Shortest Path (DCSP) on layered acyclic digraph (lDAG) (DCSPonlDAGs) problem.
@@ -55,10 +48,8 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
         );
         CsvWriter<InstanceData> instance_csv_writer = new CsvWriter<InstanceData>(Path.Join(parameters.OutputPath, InstancesFile));
         CsvWriter<RunData> run_csv_writer = new CsvWriter<RunData>(Path.Join(parameters.OutputPath, RunFile));
-        
-        TimeSpan timespan_before_cancellation = TimeSpan.FromSeconds(parameters.CancellationSeconds);
-        Stopwatch timer = new Stopwatch();
-        
+
+        TimedRunner runner = new TimedRunner(parameters.TimedRunner);
         BaseSolver? base_solver = null;
         
         void PrintFailedCheck(string message)
@@ -117,77 +108,60 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                     string dual_solver = parameters.DualSolver;
                     Console.WriteLine($"Run {dual_solver} to determine optimal lambda for duality gap closing.");
 
-                    // measure the number of times the problem can be solved within min_milliseconds_to_elapse
-                    int number_of_runs = 0;
-                    bool IsCancelled = false;
-                    double mean = 0.0;       // running mean
-                    double m2 = 0.0;         // sum of squared deviations from the running mean
-                    long ElapsedMilliseconds = 0;
-                    Solution? solution = null;
-                    do
+                    // run timed measurements of each configured solver
+                    TimedMeasurement measurement;
+                    Solution? solution;
+                    switch (dual_solver)
                     {
-                        Input input = instance.CreateInput();
-
-                        var cts = new CancellationTokenSource(timespan_before_cancellation);
-                        try
+                        case "larac":
                         {
-                            switch (dual_solver)
-                            {
-                                case "larac":
-                                    {
-                                        var csp = new Ref.DualCuttingPlaneSolver(input
+                            var task = new DCSPTimedTask<Ref.DualCuttingPlaneSolver>(
+                                () =>
+                                {
+                                    var csp = new Ref.DualCuttingPlaneSolver(instance.CreateInput()
 #if TEST
-                                           , verbose: verbose, check: check
+                                        , verbose: verbose, check: check
 #endif
-                                        ); 
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_kelley(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                case "larac_tie":
-                                    {
-                                        var csp = new Ref.DualCuttingPlaneSolver(input
-#if TEST
-                                            , verbose: verbose, check: check
-#endif
-                                        ); 
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_kelley_pd(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                default:
-                                    {
-                                        throw new ArgumentException($"Unknown dual solver {dual_solver}");
-                                    }
-                            }
+                                    );
+                                    base_solver = csp;
+                                    return csp;
+                                },
+                                (s, t) => s.run_kelley(t)
+                            );
+                            measurement = runner.Run(task, measure);
+                            solution = task.solution;
+                            break;
                         }
-                        catch (OperationCanceledException)
+                        case "larac_tie":
                         {
-                            Console.WriteLine("Operation was cancelled");
-                            timer.Stop();
-                            IsCancelled = true;
+                            var task = new DCSPTimedTask<Ref.DualCuttingPlaneSolver>(
+                                () =>
+                                {
+                                    var csp = new Ref.DualCuttingPlaneSolver(instance.CreateInput()
+#if TEST
+                                        , verbose: verbose, check: check
+#endif
+                                    );
+                                    base_solver = csp;
+                                    return csp;
+                                },
+                                (s, t) => s.run_kelley_pd(t)
+                            );
+                            measurement = runner.Run(task, measure);
+                            solution = task.solution;
+                            break;
                         }
-                        cts.TryReset();
-
-                        number_of_runs++;
-
-                        // Update running mean and M2
-                        double ms = timer.ElapsedMilliseconds - ElapsedMilliseconds;
-                        ElapsedMilliseconds = timer.ElapsedMilliseconds;
-                        double delta = ms - mean;
-                        mean += delta / number_of_runs;
-                        m2 += delta * (ms - mean);
-                    } while (measure && (timer.ElapsedMilliseconds <= parameters.MinMillisecondsToElapse || number_of_runs < parameters.MinTimesToRun) && !IsCancelled);
-
+                        default:
+                        {
+                            throw new ArgumentException($"Unknown dual solver {dual_solver}");
+                        }
+                    }
+                    
                     lambda = solution?.dual?.lambda ?? 0;
                     incumbent = solution?.primal?.weight ?? incumbent;
                     double dual_opt = solution?.dual?.lower_bound(instance.max_delay) ?? 0.0;
 
-                    Console.WriteLine($"Solved to lambda {lambda}, lower bound {dual_opt} and upper bound {incumbent} in {mean / 1000}"
+                    Console.WriteLine($"Solved to lambda {lambda}, lower bound {dual_opt} and upper bound {incumbent} in {measurement.mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
                         + ((solution?.counters?.iterations ?? 0) != 0
@@ -213,11 +187,11 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                             graph_id = graph_id
                             , solver = dual_solver
                             // performance
-                            , mean = mean
-                            , standard_deviation = number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : null
-                            , time = ElapsedMilliseconds
-                            , runs = number_of_runs
-                            , timed_out = IsCancelled
+                            , mean = measurement.mean
+                            , standard_deviation = measurement.standard_deviation
+                            , time = measurement.total
+                            , runs = measurement.count
+                            , timed_out = measurement.is_cancelled
                             // solution
                             , incumbent = incumbent
                             , lower_bound = dual_opt
@@ -230,8 +204,6 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 #endif
                         });
                     }
-
-                    timer.Reset();
                 }
 
                 // solve the primal problem
@@ -241,113 +213,113 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                 {
                     Console.WriteLine($"Delay constrained least cost using {solver}");
 
-                    // measure the number of times the problem can be solved within a second
-                    int number_of_runs = 0;
-                    bool IsCancelled = false;
-                    double mean = 0.0;       // running mean
-                    double m2 = 0.0;         // sum of squared deviations from the running mean
-                    long ElapsedMilliseconds = 0;
-                    Solution? solution = null;
-                    do
+                    // run timed measurements of each configured solver
+                    TimedMeasurement measurement;
+                    Solution? solution;
+                    switch (solver)
                     {
-                        Input input = instance.CreateInput();
-
-                        var cts = new CancellationTokenSource(timespan_before_cancellation);
-                        try
-                        {
-                            switch (solver)
+                        case "dfs_dual":
                             {
-                                case "dfs_dual":
+                                var task = new DCSPTimedTask<Ref.LabelingDFSSolver>(
+                                    () =>
                                     {
-                                        var csp = new Ref.LabelingDFSSolver(input
+                                        var csp = new Ref.LabelingDFSSolver(instance.CreateInput()
 #if TEST
                                             , verbose: verbose, check: check
 #endif
-                                            );
+                                        );
                                         base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_dfs_dual(lambda, incumbent, cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                case "dfs_dom":
-                                    {
-                                        var csp = new Ref.LabelingDFSSolver(input
-#if TEST
-                                            , verbose: verbose, check: check
-#endif
-                                            );
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_dfs_dominance(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                case "dfs_back_dom":
-                                    {
-                                        var csp = new LabelingDFSSolver(input
-#if TEST
-                                            , verbose: verbose, check: check
-#endif
-                                            );
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_dfs_back_dominance(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                case "dfs_eq":
-                                    {
-                                        var csp = new LabelingDFSSolver(input
-#if TEST
-                                            , verbose: verbose, check: check
-#endif
-                                            );
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_dfs_delay_completion_equivalence(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                case "dfs_eq_weight":
-                                    {
-                                        var csp = new LabelingDFSSolver(input
-#if TEST
-                                            , verbose: verbose, check: check
-#endif
-                                            );
-                                        base_solver = csp;
-                                        timer.Start();
-                                        solution = csp.run_dfs_weight_completion_equivalence(cts.Token);
-                                        timer.Stop();
-                                        break;
-                                    }
-                                default:
-                                    {
-                                        throw new ArgumentException($"Unknown solver {solver}");
-                                    }
+                                        return csp;
+                                    },
+                                    (s, t) => s.run_dfs_dual(lambda, incumbent, t)
+                                );
+                                measurement = runner.Run(task, measure);
+                                solution = task.solution;
+                                break;
                             }
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            Console.WriteLine("Operation was cancelled");
-                            timer.Stop();
-                            IsCancelled = true;
-                        }
-                        cts.TryReset();
-                        
-                        number_of_runs++;
-                        
-                        // Update running mean and M2
-                        double ms = timer.ElapsedMilliseconds - ElapsedMilliseconds;
-                        ElapsedMilliseconds = timer.ElapsedMilliseconds;
-                        double delta = ms - mean;
-                        mean += delta / number_of_runs;
-                        m2 += delta * (ms - mean);
+                        case "dfs_dom":
+                            {
+                                var task = new DCSPTimedTask<Ref.LabelingDFSSolver>(
+                                    () =>
+                                    {
+                                        var csp = new Ref.LabelingDFSSolver(instance.CreateInput()
+#if TEST
+                                            , verbose: verbose, check: check
+#endif
+                                        );
+                                        base_solver = csp;
+                                        return csp;
+                                    },
+                                    (s, t) => s.run_dfs_dominance(t)
+                                );
+                                measurement = runner.Run(task, measure);
+                                solution = task.solution;
+                                break;
+                            }
+                        case "dfs_back_dom":
+                            {
+                                var task = new DCSPTimedTask<LabelingDFSSolver>(
+                                    () =>
+                                    {
+                                        var csp = new LabelingDFSSolver(instance.CreateInput()
+#if TEST
+                                            , verbose: verbose, check: check
+#endif
+                                        );
+                                        base_solver = csp;
+                                        return csp;
+                                    },
+                                    (s, t) => s.run_dfs_back_dominance(t)
+                                );
+                                measurement = runner.Run(task, measure);
+                                solution = task.solution;
+                                break;
+                            }
+                        case "dfs_eq":
+                            {
+                                var task = new DCSPTimedTask<LabelingDFSSolver>(
+                                    () =>
+                                    {
+                                        var csp = new LabelingDFSSolver(instance.CreateInput()
+#if TEST
+                                            , verbose: verbose, check: check
+#endif
+                                        );
+                                        base_solver = csp;
+                                        return csp;
+                                    },
+                                    (s, t) => s.run_dfs_delay_completion_equivalence(t)
+                                );
+                                measurement = runner.Run(task, measure);
+                                solution = task.solution;
+                                break;
+                            }
+                        case "dfs_eq_weight":
+                            {
+                                var task = new DCSPTimedTask<LabelingDFSSolver>(
+                                    () =>
+                                    {
+                                        var csp = new LabelingDFSSolver(instance.CreateInput()
+#if TEST
+                                            , verbose: verbose, check: check
+#endif
+                                        );
+                                        base_solver = csp;
+                                        return csp;
+                                    },
+                                    (s, t) => s.run_dfs_weight_completion_equivalence(t)
+                                );
+                                measurement = runner.Run(task, measure);
+                                solution = task.solution;
+                                break;
+                            }
+                        default:
+                            {
+                                throw new ArgumentException($"Unknown solver {solver}");
+                            }
                     }
-                    while (measure && (timer.ElapsedMilliseconds <= parameters.MinMillisecondsToElapse || number_of_runs < parameters.MinTimesToRun) && !IsCancelled);
-
-                    Console.WriteLine($"{solver} found optimal path with weight {solution?.primal?.weight ?? 0} and delay no greater than {instance.max_delay} in {mean / 1000}"
+                            
+                    Console.WriteLine($"{solver} found optimal path with weight {solution?.primal?.weight ?? 0} and delay no greater than {instance.max_delay} in {measurement.mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
                         + ((solution?.counters?.iterations ?? 0) != 0
@@ -366,12 +338,12 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                         );
 
                     // validate that all solvers return the same solution
-                    if (!f.HasValue && !IsCancelled)
+                    if (!f.HasValue && !measurement.is_cancelled)
                     {
                         f = (int?)solution?.feasibility ?? (int)Feasibility.undetermined;
                         opt_weight = solution?.primal?.weight;
                     }
-                    else if (!IsCancelled)
+                    else if (!measurement.is_cancelled)
                     {
                         if (f != ((int?)solution?.feasibility ?? (int)Feasibility.undetermined))
                         {
@@ -395,11 +367,11 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                                 graph_id = graph_id
                                 , solver = solver
                                 // performance
-                                , mean = mean
-                                , standard_deviation = number_of_runs > 1 ? Math.Sqrt(m2 / (number_of_runs - 1)) : null
-                                , time = ElapsedMilliseconds
-                                , runs = number_of_runs
-                                , timed_out = IsCancelled
+                                , mean = measurement.mean
+                                , standard_deviation = measurement.standard_deviation
+                                , time = measurement.total
+                                , runs = measurement.count
+                                , timed_out = measurement.is_cancelled
                                 // solution
                                 , incumbent = solution?.primal?.weight ?? 0
 #if INSTRUMENTATION
@@ -412,7 +384,6 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                             }
                         );
                     }
-                    timer.Reset();
                 }
             }
             catch (OverflowException ex)
@@ -421,6 +392,25 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
             }
         }
     }
+    
+    private class DCSPTimedTask<TSolver>(Func<TSolver> factory, Func<TSolver, CancellationToken, Solution> method) : ITimedTask
+        where TSolver : BaseSolver
+    {
+        private TSolver? _solver;
+        public BaseSolver? solver => _solver;
+        public Solution? solution;
+
+        public void Prepare()
+        {
+            _solver = factory();
+        }
+
+        public void Run(CancellationToken token)
+        {
+            solution = method(_solver, token);
+        }
+    }
+    
 #if TEST
     /// <summary>
     /// calculate the path with least cost
