@@ -1,4 +1,6 @@
-﻿namespace DelayConstrainedShortestPath.RefAlgorithms;
+﻿using System.Numerics;
+
+namespace DelayConstrainedShortestPath.RefAlgorithms;
 
 public sealed class DualCuttingPlaneSolver : BaseDualSolver
 {
@@ -21,17 +23,21 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
     /// <summary>
     /// solve the restricted shortest path dual problem by kelley's cutting plane method
     /// this is the original LARAC solver, which uses an arbitrary shortest aggregated cost path
-    /// in case multiple equaly short paths are present
+    /// in case multiple equally short paths are present
     /// </summary>
-    public Solution run_kelley(CancellationToken token)
+    public Solution run_larac(CancellationToken token)
     {
 #if PRINT_PROGRESS
         PrintStart();
 #endif
         _iteration = 1;
 
+        // Initialize workspaces
+        PathWorkSpace<int> path_workspace = new PathWorkSpace<int>(graph.max_width);
+        PathCostWorkSpace path_cost_workspace = new PathCostWorkSpace(graph.max_width);
+            
         // start with the shortest weight path
-        int weight_path_weight = shortest_weight();
+        int weight_path_weight = shortest_weight(path_workspace);
         int weight_path_delay = path_delay_from_first_edge();
 #if INSTRUMENTATION
 		++counters.number_of_paths; // shortest weight path
@@ -40,7 +46,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         {
             // shortest weight path is feasible: we are done
             _feasibility = Feasibility.feasible;
-            set_dual_solution(weight_path_weight, weight_path_delay, 0);
+            set_dual_solution(weight_path_weight, weight_path_delay, new Lambda(0));
 #if TEST
             if (check)
             {
@@ -57,11 +63,11 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
                 );
         }
 #if PRINT_PROGRESS
-        PrintIteration(0, 0, null, weight_path_weight, weight_path_weight, weight_path_delay, Feasibility.infeasible);
+        PrintIteration(0, weight_path_weight, weight_path_delay, Feasibility.infeasible);
 #endif
-        // caclulate the least delay path
+        // calculate the least delay path
         _iteration++;
-        int delay_path_delay = least_delay();
+        int delay_path_delay = least_delay(path_workspace);
 #if INSTRUMENTATION
 		++counters.number_of_paths; // least delay path
 #endif
@@ -70,7 +76,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             // least delay path is infeasible: we are done
             _feasibility = Feasibility.infeasible;
 #if PRINT_PROGRESS
-            PrintIteration(null, null, null, null, null, delay_path_delay, Feasibility.infeasible);
+            PrintIteration(null, null, delay_path_delay, Feasibility.infeasible);
 #endif
             return new Solution(_feasibility, null, null
 #if INSTRUMENTATION
@@ -83,80 +89,84 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 
         int delay_path_weight = path_weight_from_first_edge();
 #if PRINT_PROGRESS
-        PrintIteration(null, null, null, null, delay_path_weight, delay_path_delay, Feasibility.feasible);
+        PrintIteration(null, delay_path_weight, delay_path_delay, Feasibility.feasible);
 #endif
-        double lambda_lower = 0;
-        double? lambda_upper = null;
+        Lambda lambda_lower = new Lambda(0);
+        Lambda? lambda_upper = null;
 #if TEST
-        double lower_bound_lower = weight_path_weight;
-        double lower_bound_upper = double.MinValue;
+        BigInteger lower_bound_lower_num = weight_path_weight;
+        long lower_bound_lower_den = 1;
+        BigInteger? lower_bound_upper_num = null;
+        long lower_bound_upper_den = 1;
 #endif
-        int delay;
+        int cost_path_delay;
         do
         {
             token.ThrowIfCancellationRequested();
 
             _iteration++;
 
-            // update lambda
-            double lambda = (double)(weight_path_weight - delay_path_weight) / (delay_path_delay - weight_path_delay);
+            // update lambda (keep as numerator / denominator pair to reduce floating point imprecision
+            Lambda lambda = new Lambda(weight_path_weight - delay_path_weight
+                                      ,delay_path_delay - weight_path_delay);
 #if TEST
-            if (verbose) { Console.WriteLine(); Console.WriteLine($"lambda: {lambda}"); }
+            if (verbose) { Console.WriteLine(); Console.WriteLine($"lambda: {lambda.as_double}"); }
 #endif
-            // calculate shortest aggregated cost path with new lambda
-            double path_aggregated_cost = shortest_cost(lambda);
+            // calculate smallest aggregated cost path with new lambda
+            (int cost_path_weight, cost_path_delay) = smallest_cost(lambda, path_cost_workspace);
 #if INSTRUMENTATION
             ++counters.number_of_paths; // path for new lambda estimate
 #endif
-            delay = path_delay_from_first_edge();
-            int weight = path_weight_from_first_edge();
 #if TEST
-            if (verbose) { Console.WriteLine($"lower bound: {path_aggregated_cost - lambda * max_delay}"); }
+            if (verbose) { Console.WriteLine($"lower bound: {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)} from cost path ({cost_path_weight},{cost_path_delay})"); }
 #endif
-            if (IsEqual(weight + lambda * delay, weight_path_weight + lambda * weight_path_delay))
+            if ((BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * cost_path_delay 
+                == (BigInteger)lambda.denominator * weight_path_weight + (BigInteger)lambda.numerator * weight_path_delay)
             {
                 // optimum reached
                 set_dual_solution(delay_path_weight, delay_path_delay, lambda);
                 break;
             }
 #if TEST
-            if (verbose) { Console.WriteLine($"feasibility: {delay} <= {max_delay}"); }
+            if (verbose) { Console.WriteLine($"feasibility: {cost_path_delay} <= {max_delay}"); }
             if (check)
             {
                 // lambda_lower < lambda < lambda_upper
-                if (IsEqualSmaller(lambda, lambda_lower) || (lambda_upper.HasValue && IsEqualBigger(lambda, lambda_upper.Value))) { PrintFailedCheck($"Lambda {lambda} should be between {lambda_lower} and {lambda_upper}"); }
+                if (lambda <= lambda_lower || (lambda_upper.HasValue && lambda >= lambda_upper.Value)) { PrintFailedCheck($"Lambda {lambda.as_double} should be between {lambda_lower.as_double} and {lambda_upper?.as_double}"); }
             }
 #endif
             // check if path is feasible or infeasible
-            if (delay > max_delay)
+            if (cost_path_delay > max_delay)
             {
                 // new path is infeasible, update weight path
-                weight_path_delay = delay;
-                weight_path_weight = weight;
+                weight_path_delay = cost_path_delay;
+                weight_path_weight = cost_path_weight;
 #if TEST
                 if (check)
                 {
-                    if (!IsSmaller(lower_bound_lower, path_aggregated_cost - lambda * max_delay)) { PrintFailedCheck($"Lower bound {lower_bound_lower} did not increase {path_aggregated_cost - lambda * max_delay}"); }
-                    lower_bound_lower = path_aggregated_cost - lambda * max_delay;
+                    BigInteger lower_bound_num = (BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * (cost_path_delay - max_delay);
+                    if (lower_bound_num * lower_bound_lower_den <= lower_bound_lower_num * lambda.denominator) { PrintFailedCheck($"Lower bound {(double)lower_bound_lower_num/lower_bound_lower_den} did not increase {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)}"); }
+                    lower_bound_lower_num = lower_bound_num;
+                    lower_bound_lower_den = lambda.denominator;
                 }
 #endif
 #if PRINT_PROGRESS
-                PrintIteration(lambda, lambda_lower, lambda_upper, path_aggregated_cost, weight_path_weight, weight_path_delay, Feasibility.infeasible);
+                PrintIteration(lambda.as_double, weight_path_weight, weight_path_delay, Feasibility.infeasible);
 #endif
                 lambda_lower = lambda;
             }
             else
             {
                 // new path is feasible, update delay path
-                delay_path_delay = delay;
-                delay_path_weight = weight;
+                delay_path_delay = cost_path_delay;
+                delay_path_weight = cost_path_weight;
 
                 // and store the actual path
                 path_from_first_edge(_upper_bound_path);
 #if TEST
                 if (verbose) { Console.WriteLine($"upper bound: {delay_path_weight}"); }
 #endif
-                if (delay == max_delay)
+                if (cost_path_delay == max_delay)
                 {
                     // upper bound = lower bound, we are done
                     set_dual_solution(delay_path_weight, delay_path_delay, lambda);
@@ -165,17 +175,19 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 #if TEST
                 if (check)
                 {
-                    if (!IsSmaller(lower_bound_upper, path_aggregated_cost - lambda * max_delay)) { PrintFailedCheck($"Lower bound {lower_bound_upper} did not increase {path_aggregated_cost - lambda * max_delay}"); }
-                    lower_bound_upper = path_aggregated_cost - lambda * max_delay;
+                    BigInteger lower_bound_num = (BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * (cost_path_delay - max_delay);
+                    if (lower_bound_upper_num.HasValue && lower_bound_num * lower_bound_upper_den <= lower_bound_upper_num.Value * lambda.denominator) { PrintFailedCheck($"Lower bound {(double)lower_bound_upper_num.Value/lower_bound_upper_den} did not increase {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)}"); }
+                    lower_bound_upper_num = lower_bound_num;
+                    lower_bound_upper_den = lambda.denominator;
                 }
 #endif
 #if PRINT_PROGRESS
-                PrintIteration(lambda, lambda_lower, lambda_upper, path_aggregated_cost, delay_path_weight, delay_path_delay, Feasibility.feasible);
+                PrintIteration(lambda.as_double, delay_path_weight, delay_path_delay, Feasibility.feasible);
 #endif
                 lambda_upper = lambda;
             }
         }
-        while (delay != max_delay);
+        while (cost_path_delay != max_delay);
 #if TEST
         if (check)
         {
@@ -197,7 +209,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
     /// this is an adaptation of the original LARAC solver, which uses the least complementary slack violating path
     /// in case of multiple equally short paths for the aggregated cost
     /// </summary>
-    public Solution run_kelley_pd(CancellationToken token)
+    public Solution run_larac_tie(CancellationToken token)
     {
 #if PRINT_PROGRESS
         PrintStart();
@@ -206,10 +218,12 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 
         // data structures 
         int[] equality_subgraph = new int[graph.number_of_nodes]; // for the equality graph (first n edges of node are in equality graph)
+        PathWorkSpace<int> path_workspace = new PathWorkSpace<int>(graph.max_width);
+        PathCostWorkSpace path_cost_workspace = new PathCostWorkSpace(graph.max_width);
 
         // start with the shortest weight path
-        int weight_path_weight = equality_weight_graph(equality_subgraph);
-        int weight_path_delay = least_delay_on_equality_graph(equality_subgraph);
+        int weight_path_weight = equality_weight_graph(equality_subgraph, path_workspace);
+        int weight_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         counters.number_of_paths += 2; // shortest weight path
 #endif
@@ -217,7 +231,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         {
             // shortest weight path is feasible: we are done
             _feasibility = Feasibility.feasible;
-            set_dual_solution(weight_path_weight, weight_path_delay, 0);
+            set_dual_solution(weight_path_weight, weight_path_delay, new Lambda(0));
 #if TEST
             if (check)
             {
@@ -234,11 +248,11 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
                 );
         }
 #if PRINT_PROGRESS
-        PrintIteration(0, 0, null, weight_path_weight, weight_path_weight, weight_path_delay, Feasibility.infeasible);
+        PrintIteration(0.0, weight_path_weight, weight_path_delay, Feasibility.infeasible);
 #endif
         // calculate the least delay path
         _iteration++;
-        int delay_path_delay = equality_delay_graph(equality_subgraph);
+        int delay_path_delay = equality_delay_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         ++counters.number_of_paths; // least delay path
 #endif
@@ -247,7 +261,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             // least delay path is infeasible: we are done
             _feasibility = Feasibility.infeasible;
 #if PRINT_PROGRESS
-            PrintIteration(null, null, null, null, null, delay_path_delay, Feasibility.infeasible);
+            PrintIteration(null, null, delay_path_delay, Feasibility.infeasible);
 #endif
             return new Solution(_feasibility, null, null
 #if INSTRUMENTATION
@@ -256,39 +270,22 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
                                 );
         }
         _feasibility = Feasibility.feasible;
-        int delay_path_weight = shortest_weight_on_equality_graph(equality_subgraph);
+        int delay_path_weight = shortest_weight_on_equality_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         ++counters.number_of_paths; // shortest weight path on equality graph
 #endif
-        if (delay_path_delay == max_delay)
-        {
-            // lower bound = upper bound: we are done
-            set_dual_solution(delay_path_weight, delay_path_delay, 0);
-#if TEST
-            if (check)
-            {
-                if (_upper_bound_weight != get_path_weight(get_path_from_first_edge())) { PrintFailedCheck($"Upper bound weight {_upper_bound_weight} does not match path weight {get_path_weight(get_path_from_first_edge())}"); }
-                if (_upper_bound_delay != get_path_delay(get_path_from_first_edge())) { PrintFailedCheck($"Upper bound delay {_upper_bound_delay} does not match path delay {get_path_delay(get_path_from_first_edge())}"); }
-            }
-#endif
-            return new Solution(_feasibility,
-                new DualSolution(_dual_path_weight, _dual_path_delay, _dual_lambda),
-                new PrimalSolution(_upper_bound_weight, _upper_bound_delay, get_path_from_first_edge())
-#if INSTRUMENTATION
-                , counters with { iterations = _iteration }
-#endif
-                );
-        }
 #if PRINT_PROGRESS
-        PrintIteration(null, null, null, null, delay_path_weight, delay_path_delay, Feasibility.feasible);
+        PrintIteration(null, delay_path_weight, delay_path_delay, Feasibility.feasible);
 #endif
-        double lambda_lower = 0;
-        double? lambda_upper = null;
+        Lambda lambda_lower = new Lambda(0);
+        Lambda? lambda_upper = null;
 #if TEST
-        double lower_bound_lower = weight_path_weight;
-        double lower_bound_upper = double.MinValue;
+        BigInteger lower_bound_lower_num = weight_path_weight;
+        long lower_bound_lower_den = 1;
+        BigInteger? lower_bound_upper_num = null;
+        long lower_bound_upper_den = 1;
 #endif
-        int delay;
+        int cost_path_delay;
         do
         {
             token.ThrowIfCancellationRequested();
@@ -296,70 +293,75 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             _iteration++;
 
             // update lambda
-            double lambda = (double)(weight_path_weight - delay_path_weight) / (delay_path_delay - weight_path_delay);
+            Lambda lambda = new Lambda(weight_path_weight - delay_path_weight, delay_path_delay - weight_path_delay);
 #if TEST
-            if (verbose) { Console.WriteLine(); Console.WriteLine($"lambda: {lambda}"); }
+            if (verbose) { Console.WriteLine(); Console.WriteLine($"lambda: {lambda.as_double}"); }
             if (check)
             {
-                if (IsEqualSmaller(lambda, lambda_lower) || (lambda_upper.HasValue && IsEqualBigger(lambda, lambda_upper.Value))) { PrintFailedCheck($"Lambda {lambda} should be between {lambda_lower} and {lambda_upper}"); }
+                if ((lambda <= lambda_lower) || (lambda_upper.HasValue && lambda >= lambda_upper.Value)) { PrintFailedCheck($"Lambda {lambda.as_double} should be between {lambda_lower.as_double} and {lambda_upper?.as_double}"); }
             }
 #endif
             // calculate shortest aggregated cost path with new lambda
-            double path_aggregated_cost = equality_graph(lambda, equality_subgraph);
-            delay = path_delay_from_first_edge();
-            int weight = path_weight_from_first_edge();
+            (int cost_path_weight, cost_path_delay) = equality_graph(lambda, equality_subgraph, path_cost_workspace);
 #if INSTRUMENTATION
             ++counters.number_of_paths; // path for new lambda estimate
 #endif
 #if TEST
-            if (verbose) { Console.WriteLine($"lower bound: {path_aggregated_cost - lambda * max_delay}"); }
+            if (verbose) { Console.WriteLine($"lower bound: {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)} from cost path ({cost_path_weight},{cost_path_delay})"); }
 #endif
-            if (IsEqual(weight + lambda * delay, weight_path_weight + lambda * weight_path_delay))
+            if ((BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * cost_path_delay 
+                == (BigInteger)lambda.denominator * weight_path_weight + (BigInteger)lambda.numerator * weight_path_delay)
             {
                 // optimum reached
-                if (delay > max_delay)
-                {
-                    least_delay_on_equality_graph(equality_subgraph); // get (back to) the feasible solution on the equality graph
+                if (cost_path_delay > max_delay)
+                { 
+                    cost_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace); // get (back to) the feasible solution on the equality graph
+                    cost_path_weight = path_weight_from_first_edge();
 #if INSTRUMENTATION
                     ++counters.number_of_paths; // path on equality graph
 #endif
+#if TEST
+                    if (check && cost_path_delay > max_delay) { PrintFailedCheck($"Delay of least delay on equality graph at optimum still infeasible: {cost_path_delay} <= {max_delay}"); }
+#endif
                 }
-                set_dual_solution(delay_path_weight, delay_path_delay, lambda);
+                set_dual_solution(cost_path_weight, cost_path_delay, lambda);
                 break;
             }
 
             // check if path is feasible or infeasible
-            if (delay > max_delay)
+            if (cost_path_delay > max_delay)
             {
                 // new path is infeasible
                 // get the least infeasible path on the equality graph
-                delay = least_delay_on_equality_graph(equality_subgraph);
-                weight = path_weight_from_first_edge();
+                cost_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace);
+                cost_path_weight = path_weight_from_first_edge();
 #if INSTRUMENTATION
                 ++counters.number_of_paths; // path on equality graph
 #endif
 #if TEST
-                if (verbose) { Console.WriteLine($"feasibility: {delay} <= {max_delay}"); }
+                if (verbose) { Console.WriteLine($"feasibility: {cost_path_delay} <= {max_delay}"); }
 #endif
-                if (delay <= max_delay)
+                if (cost_path_delay <= max_delay)
                 {
                     // there is a infeasible and feasible path on the equality graph: optimum reached
-                    set_dual_solution(weight, delay, lambda);
+                    set_dual_solution(cost_path_weight, cost_path_delay, lambda);
                     break;
                 }
 
                 // update weight path
-                weight_path_delay = delay;
-                weight_path_weight = weight;
+                weight_path_delay = cost_path_delay;
+                weight_path_weight = cost_path_weight;
 #if TEST
                 if (check)
                 {
-                    if (!IsSmaller(lower_bound_lower, path_aggregated_cost - lambda * max_delay)) { PrintFailedCheck($"Lower bound {lower_bound_lower} did not increase {path_aggregated_cost - lambda * max_delay}"); }
-                    lower_bound_lower = path_aggregated_cost - lambda * max_delay;
+                    BigInteger lower_bound_num = (BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * (cost_path_delay - max_delay);
+                    if (lower_bound_num * lower_bound_lower_den <= lower_bound_lower_num * lambda.denominator) { PrintFailedCheck($"Lower bound {(double)lower_bound_lower_num/lower_bound_lower_den} did not increase {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)}"); }
+                    lower_bound_lower_num = lower_bound_num;
+                    lower_bound_lower_den = lambda.denominator;
                 }
 #endif
 #if PRINT_PROGRESS
-                PrintIteration(lambda, lambda_lower, lambda_upper, path_aggregated_cost, weight_path_weight, weight_path_delay, Feasibility.infeasible);
+                PrintIteration(lambda.as_double, weight_path_weight, weight_path_delay, Feasibility.infeasible);
 #endif
                 lambda_lower = lambda;
             }
@@ -367,48 +369,53 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             {
                 // new path is feasible
                 // get the lowest cost path on the equality graph
-                weight = shortest_weight_on_equality_graph(equality_subgraph);
-                delay = path_delay_from_first_edge();
+                cost_path_weight = shortest_weight_on_equality_graph(equality_subgraph, path_workspace);
+                cost_path_delay = path_delay_from_first_edge();
 #if INSTRUMENTATION
                 ++counters.number_of_paths; // path on equality graph
 #endif
 #if TEST
-                if (verbose) { Console.WriteLine($"feasibility: {delay} <= {max_delay}"); }
+                if (verbose) { Console.WriteLine($"feasibility: {cost_path_delay} <= {max_delay}"); }
 #endif
-                if (delay >= max_delay)
+                if (cost_path_delay >= max_delay)
                 {
                     // there is a infeasible and feasible path on the equality graph: optimum reached
-                    if (delay > max_delay)
+                    if (cost_path_delay > max_delay)
                     {
                         // get (back to) the feasible solution on the equality graph
-                        delay = least_delay_on_equality_graph(equality_subgraph);
-                        weight = path_weight_from_first_edge();
+                        cost_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace);
+                        cost_path_weight = path_weight_from_first_edge();
 #if INSTRUMENTATION
                         ++counters.number_of_paths; // path on equality graph
 #endif
+#if TEST
+                        if (check && cost_path_delay > max_delay) { PrintFailedCheck($"Delay of least delay on equality graph at optimum still infeasible: {cost_path_delay} <= {max_delay}"); }
+#endif
                     }
-                    set_dual_solution(weight, delay, lambda);
+                    set_dual_solution(cost_path_weight, cost_path_delay, lambda);
                     break;
                 }
 
                 // update delay path
-                delay_path_delay = delay;
-                delay_path_weight = weight;
+                delay_path_delay = cost_path_delay;
+                delay_path_weight = cost_path_weight;
 #if TEST
                 if (verbose) { Console.WriteLine($"upper bound: {delay_path_weight}"); }
                 if (check)
                 {
-                    if (!IsSmaller(lower_bound_upper, path_aggregated_cost - lambda * max_delay)) { PrintFailedCheck($"Lower bound {lower_bound_upper} did not increase {path_aggregated_cost - lambda * max_delay}"); }
-                    lower_bound_upper = path_aggregated_cost - lambda * max_delay;
+                    BigInteger lower_bound_num = (BigInteger)lambda.denominator * cost_path_weight + (BigInteger)lambda.numerator * (cost_path_delay - max_delay);
+                    if (lower_bound_upper_num.HasValue && lower_bound_num * lower_bound_upper_den <= lower_bound_upper_num.Value * lambda.denominator) { PrintFailedCheck($"Lower bound {(double)lower_bound_upper_num.Value/lower_bound_upper_den} did not increase {cost_path_weight + lambda.as_double * (cost_path_delay - max_delay)}"); }
+                    lower_bound_upper_num = lower_bound_num;
+                    lower_bound_upper_den = lambda.denominator;
                 }
 #endif
 #if PRINT_PROGRESS
-                PrintIteration(lambda, lambda_lower, lambda_upper, path_aggregated_cost, delay_path_weight, delay_path_delay, Feasibility.feasible);
+                PrintIteration(lambda.as_double, delay_path_weight, delay_path_delay, Feasibility.feasible);
 #endif
                 lambda_upper = lambda;
             }
         }
-        while (delay != max_delay);
+        while (cost_path_delay != max_delay);
 #if TEST
         if (check)
         {

@@ -10,8 +10,8 @@ Solvers that solve the dual problem are described in [Lagrange-Dual](Lagrange-Du
 
 | Solver name | Variant | Code entry point |
 | ----------- | ------- | ---------------- |
-| larac | LARAC | run_kelley |
-| larac_tie | LARAC with tie-breaking | run_kelley_pd |
+| larac | LARAC | run_larac |
+| larac_tie | LARAC with tie-breaking | run_larac_tie |
 
 ### Depth first label setting
 

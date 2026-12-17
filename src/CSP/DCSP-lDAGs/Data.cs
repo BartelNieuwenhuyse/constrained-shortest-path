@@ -1,4 +1,6 @@
-﻿using System.Numerics;
+﻿#if INSTRUMENTATION
+using System.Numerics;
+#endif
 using DataStructures;
 
 namespace DelayConstrainedShortestPath;
@@ -24,11 +26,37 @@ public enum Feasibility
 }
 
 /// <summary>
+/// Lambda as a pair of ints
+/// To avoid floating point imprecision
+/// </summary>
+public struct Lambda(int num = 0, int den = 1)
+{
+    // normalize such that denominator is always >= 0
+    public long numerator = den < 0 ? -num : num;
+    public long denominator = den < 0 ? -den : den;
+
+    public double as_double => (double)numerator / denominator;
+
+    public static bool operator <=(Lambda a, Lambda b) => Compare(a, b) <= 0;
+    public static bool operator >=(Lambda a, Lambda b) => Compare(a, b) >= 0;
+    public static bool operator < (Lambda a, Lambda b) => Compare(a, b) <  0;
+    public static bool operator > (Lambda a, Lambda b) => Compare(a, b) >  0;
+
+    private static int Compare(Lambda a, Lambda b)
+    {
+        // a < b  ⇔  a.num * b.den < b.num * a.den   (both denominators positive)
+        BigInteger left  = (BigInteger)a.numerator * b.denominator;
+        BigInteger right = (BigInteger)b.numerator * a.denominator;
+        return left.CompareTo(right);
+    }
+}
+
+/// <summary>
 /// Solution
 /// </summary>
-public sealed record DualSolution(int weight, int delay, double lambda)
+public sealed record DualSolution(int weight, int delay, Lambda lambda)
 {
-    public double lower_bound(int max_delay) => weight + lambda * (delay - max_delay);
+    public double lower_bound(int max_delay) => weight + lambda.as_double * (delay - max_delay);
 }
 
 public sealed record PrimalSolution(int weight, int delay, Edge[] path);

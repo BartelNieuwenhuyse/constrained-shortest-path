@@ -17,9 +17,9 @@ public class BenchmarkParameters : RunParameters
     ];
     public string DualSolver { get; set; } = "larac_tie";
 
-    public readonly GeneratorParameters Generator = new GeneratorParameters();
+    public GeneratorParameters Generator { get; set; } = new GeneratorParameters();
     public int MaxRuns { get; set; } = int.MaxValue;
-    public readonly TimerParameters TimedRunner =  new TimerParameters();
+    public TimerParameters TimedRunner { get; set; } =  new TimerParameters();
 }
 
 internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
@@ -71,15 +71,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                 (InputData instance, GeneratorData generator_data) = generator.GenerateInstance(parameters.Generator);
                 
                 Console.WriteLine($"Running graph with {instance.number_of_layers} layers and max width {instance.max_width}: {instance.number_of_nodes} nodes");
-#if TEST
-                if (check)
-                {
-                    Input input = instance.CreateInput();
-                    if (ShortestPath(input.graph, input.weight) != instance.shortest_weight) { PrintFailedCheck($"New implementation for shortest unconstrained weight differs from old implementation"); }
-                    if (ShortestPath(input.graph, input.delay) != instance.least_delay) { PrintFailedCheck($"New implementation for least delay differs from old implementation"); }
-                    if (DelayAlongShortestWeight(input.graph, input.weight, input.delay) != instance.delay_along_shortest_weight) { PrintFailedCheck($"New implementation for delay along shortest weight differs from old implementation"); } 
-                }
-#endif
+
                 if (writeOutput)
                 {
                     // write the problem instance to csv output
@@ -105,7 +97,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
 
                 // solve the dual problem as input for solvers that use the optimal dual multiplier
                 // and close the duality gap as phase two rather than working directly on weight
-                double lambda;
+                Lambda lambda;
                 int incumbent = int.MaxValue;
                 {
                     string dual_solver = parameters.DualSolver;
@@ -129,7 +121,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                                     base_solver = csp;
                                     return csp;
                                 },
-                                (s, t) => s.run_kelley(t)
+                                (s, t) => s.run_larac(t)
                             );
                             measurement = runner.Run(task, measure);
                             solution = task.solution;
@@ -148,7 +140,7 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                                     base_solver = csp;
                                     return csp;
                                 },
-                                (s, t) => s.run_kelley_pd(t)
+                                (s, t) => s.run_larac_tie(t)
                             );
                             measurement = runner.Run(task, measure);
                             solution = task.solution;
@@ -160,11 +152,11 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
                         }
                     }
                     
-                    lambda = solution?.dual?.lambda ?? 0;
+                    lambda = solution?.dual?.lambda ?? new Lambda();
                     incumbent = solution?.primal?.weight ?? incumbent;
                     double dual_opt = solution?.dual?.lower_bound(instance.max_delay) ?? 0.0;
 
-                    Console.WriteLine($"Solved to lambda {lambda}, lower bound {dual_opt} and upper bound {incumbent} in {measurement.mean / 1000}"
+                    Console.WriteLine($"Solved to lambda {lambda.as_double}, lower bound {dual_opt} and upper bound {incumbent} in {measurement.mean / 1000}"
 #if INSTRUMENTATION
                         + " using:"
                         + ((solution?.counters.iterations ?? 0) != 0
@@ -413,106 +405,4 @@ internal class Benchmark : IBenchmarkRunner<BenchmarkParameters>
             solution = method(_solver!, token);
         }
     }
-    
-#if TEST
-    /// <summary>
-    /// calculate the path with least cost
-    /// i.e. the shortest path for cost
-    /// </summary>
-    /// <returns>the cost of the least cost path</returns>
-    private static int ShortestPath(Graph graph, int[][] cost)
-    {
-        // keep two distance arrays (least cost)
-        int[] cost_top = new int[graph.max_width];     // least cost distance to nodes in layer l + 1 
-        int[] cost_bottom = new int[graph.max_width];  // least cost distance to nodes in layer l
-        cost_top[0] = 0;                               // initialize least cost distance of source node to 0            
-
-        for (int l = 1, n, e; l < graph.layers.Length; ++l)
-        {
-            Layer layer_bottom = graph.layers[l];
-
-            // initialize distance layer l + 1 to large
-            for (n = 0; n < layer_bottom.number_of_nodes; ++n) cost_bottom[n] = int.MaxValue;
-
-            // iterate over each edge from layer l to layer l + 1
-            for (n = 0; n < layer_bottom.number_of_nodes; ++n)
-            {
-                Node node_bottom = layer_bottom.nodes[n];
-                for (e = 0; e < node_bottom.number_of_edges_in; ++e)
-                {
-                    Edge edge = node_bottom.edges_in[e];
-                    Node node_top = edge.node_in(graph);
-
-                    // calculate the least cost path
-                    int cost_edge = cost[node_top.index_in_graph][edge.index_in_node_in];
-                    if (cost_top[node_top.index_in_layer] + cost_edge < cost_bottom[n])
-                    {
-                        // shorter cost path found
-                        cost_bottom[n] = cost_top[node_top.index_in_layer] + cost_edge;
-                    }
-                }
-            }
-
-            // make top bottom for next iteration
-            (cost_bottom, cost_top) = (cost_top, cost_bottom);
-        }
-
-        // least cost of terminal node
-        return cost_top[0]; // due to the swap above, the least cost of the terminal node is now in cost_top[0]
-    }
-
-    /// <summary>
-    /// calculate the path with shortest weight
-    /// i.e. the shortest path for cost (weight)
-    /// </summary>
-    /// <returns>the delay of the shortest weight path</returns>
-    private static int DelayAlongShortestWeight(Graph graph, int[][] weight, int[][] delay)
-    {
-        // keep two distance arrays (shortest weight)
-        int[] weight_top = new int[graph.max_width];     // shortest weight distance to nodes in layer l + 1 
-        int[] weight_bottom = new int[graph.max_width];  // shortest weight distance to nodes in layer l
-        weight_top[graph.source.index_in_layer] = 0;     // initialize shortest weight distance of source node to 0
-
-        int[] delay_top = new int[graph.max_width];      // delay along shortest weight distance to nodes in layer l + 1 
-        int[] delay_bottom = new int[graph.max_width];   // delay along shortest weight distance to nodes in layer l
-        delay_top[graph.source.index_in_layer] = 0;      // initialize delay distance of source node to 0
-
-        for (int l = 1, n, e; l < graph.layers.Length; ++l)
-        {
-            Layer layer_bottom = graph.layers[l];
-
-            // initialize distance layer l + 1 to large
-            for (n = 0; n < layer_bottom.number_of_nodes; ++n) weight_bottom[n] = int.MaxValue;
-
-            // iterate over each edge from layer l to layer l + 1
-            for (n = 0; n < layer_bottom.number_of_nodes; ++n)
-            {
-                Node node_bottom = layer_bottom.nodes[n];
-                for (e = 0; e < node_bottom.number_of_edges_in; ++e)
-                {
-                    Edge edge = node_bottom.edges_in[e];
-                    Node node_top = edge.node_in(graph);
-
-                    // calculate the shortest weight path
-                    int cost = weight[node_top.index_in_graph][edge.index_in_node_in];
-                    if (weight_top[node_top.index_in_layer] + cost < weight_bottom[n])
-                    {
-                        // shorter delay path found
-                        weight_bottom[n] = weight_top[node_top.index_in_layer] + cost;
-
-                        // update the delay along the shortest weight path
-                        delay_bottom[n] = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
-                    }
-                }
-            }
-
-            // make top bottom for next iteration
-            (weight_bottom, weight_top) = (weight_top, weight_bottom);
-            (delay_bottom, delay_top) = (delay_top, delay_bottom);
-        }
-
-        // delay along the shortest weight path
-        return delay_top[graph.terminal.index_in_layer];
-    }
-#endif
 }
