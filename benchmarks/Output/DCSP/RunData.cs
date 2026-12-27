@@ -16,7 +16,7 @@ public class RunData : ICsvRecord
     public bool timed_out { get; set; }
     
     // solution
-    public int? incumbent { get; set; }
+    public long? incumbent { get; set; }
     public double? lower_bound { get; set; }
 
 #if INSTRUMENTATION
@@ -49,12 +49,12 @@ public class RunData : ICsvRecord
     {
         string row = $"{graph_id};{solver}"
                      // performance
-                     + $";{mean};{standard_deviation?.ToString() ?? ""};{time};{runs};{(timed_out ? 1 : 0)}"
+                     + $";{mean};{standard_deviation.ToString()};{time};{runs};{(timed_out ? 1 : 0)}"
                      // solution
-                     + $";{incumbent?.ToString() ?? ""};{lower_bound?.ToString() ?? ""}";
+                     + $";{incumbent.ToString()};{lower_bound.ToString()}";
 #if INSTRUMENTATION
         // instrumentation: number of labels and number of operations
-        row += $";{iterations?.ToString() ?? ""};{number_of_labels?.ToString() ?? ""};{number_of_paths?.ToString() ?? ""};{number_of_ops?.ToString() ?? ""}";
+        row += $";{iterations.ToString()};{number_of_labels.ToString()};{number_of_paths.ToString()};{number_of_ops.ToString()}";
 #endif
         return row;
     }

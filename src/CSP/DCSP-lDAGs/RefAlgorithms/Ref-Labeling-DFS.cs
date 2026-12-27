@@ -22,15 +22,15 @@ readonly struct DistancesComparer : IComparer<Distances>
         return 0;
     }
 }
-readonly struct DistancesDelayComparer : IComparer<Distances, int>
+readonly struct DistancesDelayComparer : IComparer<Distances, long>
 {
-    public int Compare(Distances x, int y)
+    public int Compare(Distances x, long y)
     {
         if (x.delay < y) return -1;
         if (x.delay > y) return 1;
         return 0;
     }
-    public int Compare(int y, Distances x)
+    public int Compare(long y, Distances x)
     {
         if (x.delay < y) return 1;
         if (x.delay > y) return -1;
@@ -42,6 +42,12 @@ readonly struct DistancesDelayComparer : IComparer<Distances, int>
 
 public sealed class LabelingDFSSolver : BaseSolver
 {
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="input">The problem input data for the solver</param>
+    /// <param name="verbose">Whether to enable verbose output.</param>
+    /// <param name="check">Whether to perform checks.</param>
     public LabelingDFSSolver(Input input
 #if TEST
         , bool verbose
@@ -65,7 +71,7 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="incumbent">the best solution found so far</param>
     /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
     /// <returns>Solution with primal solution assigned when feasible</returns>
-    public Solution run_dfs_dominance(int incumbent, CancellationToken token)
+    public Solution run_dfs_dominance(long incumbent, CancellationToken token)
     {
 #if PRINT_PROGRESS
         PrintStart();
@@ -75,14 +81,14 @@ public sealed class LabelingDFSSolver : BaseSolver
         counters.number_of_labels = 0;
 #endif
         // data structures
-        int[] delay_to_terminal = new int[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
-        int[] weight_to_terminal = new int[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
+        long[] delay_to_terminal = new long[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
+        long[] weight_to_terminal = new long[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
         Edge[] path = new Edge[graph.number_of_nodes];             // track edges to reconstruct the actual path during the depth first traversal
 
         // calculate the shortest node-to-terminal distances
         // in distance metric (delay)
         // to be used for feasibility pruning (label's delay + least_delay_to_terminal > max_delay)
-        (int delay_path, int weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
+        (long delay_path, long weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
 
         if (delay_path > max_delay)
         {
@@ -113,7 +119,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // calculate the shortest node-to-terminal distances
         // in distance metric (weight)
         // to be used for weight bound pruning (label's weight + least_weight_to_terminal > _upper_bound_weight)
-        (int weight_path, int delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
+        (long weight_path, long delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
 
         if (delay_of_weight_path <= max_delay)
         {
@@ -140,7 +146,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             node_labels[n] = new SortedLabelArray(0, new DistancesComparer()
 #if INSTRUMENTATION
-                , new SortedArrayOpsCounter<Distances>((int n) => counters.number_of_ops += n, () => ++counters.number_of_ops)
+                , new SortedArrayOpsCounter<Distances>(ops => counters.number_of_ops += ops, () => ++counters.number_of_ops)
 #endif
 #if TEST
                 , check
@@ -175,7 +181,7 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <returns>Solution with primal solution assigned when feasible</returns>
     public Solution run_dfs_dominance(CancellationToken token)
     {
-        return run_dfs_dominance(int.MaxValue, token);
+        return run_dfs_dominance(Inf.PosInf, token);
     }
 
     /// <summary>
@@ -184,14 +190,14 @@ public sealed class LabelingDFSSolver : BaseSolver
     ///     whose lower bound is smaller than the upper bound
     ///         lower bound = aggregate cost (weight + lambda * (delay - max_delay))
     ///         upper bound = smallest weight found so far
-    ///     with feasible delay (delay <= max_delay)
-    ///     and better primal weight (weight <= smallest weight found so far)
+    ///     with feasible delay (delay &lt;= max_delay)
+    ///     and better primal weight (weight &lt;= smallest weight found so far)
     /// </summary>
     /// <param name="incumbent">the best solution found so far</param>
     /// <param name="lambda">the Lagrangian multiplier for the delay constraint</param>
     /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
     /// <returns>Solution with primal solution assigned when feasible</returns>
-    public Solution run_dfs_dual(Lambda lambda, int incumbent, CancellationToken token)
+    public Solution run_dfs_dual(Lambda lambda, long incumbent, CancellationToken token)
     {
 #if PRINT_PROGRESS
         PrintStart();
@@ -202,14 +208,14 @@ public sealed class LabelingDFSSolver : BaseSolver
 #endif
         // data structures
         Distances[] cost_to_terminal = new Distances[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (weight + lambda * delay)
-        int[] delay_to_terminal = new int[graph.number_of_nodes];             // shortest distance from each node to the terminal for cost (delay)
-        int[] weight_to_terminal = new int[graph.number_of_nodes];            // shortest distance from each node to the terminal for cost (weight)
+        long[] delay_to_terminal = new long[graph.number_of_nodes];             // shortest distance from each node to the terminal for cost (delay)
+        long[] weight_to_terminal = new long[graph.number_of_nodes];            // shortest distance from each node to the terminal for cost (weight)
         Edge[] path = new Edge[graph.number_of_nodes];                        // track edges to reconstruct the actual path during the depth first traversal
 
         // calculate the shortest node-to-terminal distances
         // in distance metric (delay)
         // to be used for feasibility pruning (label's delay + least_delay_to_terminal > max_delay)
-        (int delay_path, int weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
+        (long delay_path, long weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
 
         if (delay_path > max_delay)
         {
@@ -240,7 +246,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // calculate the shortest node-to-terminal distances
         // in distance metric (weight)
         // to be used for weight bound pruning (label's weight + least_weight_to_terminal > _upper_bound_weight)
-        (int weight_path, int delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
+        (long weight_path, long delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
 
         if (delay_of_weight_path <= max_delay)
         {
@@ -264,7 +270,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // calculate the shortest node-to-terminal distances
         // in distance metric (weight + lambda * delay)
         // to be used for Lagrangian bound pruning (label's weight + lambda * label's delay + least_cost_to_terminal > _upper_bound_weight + lambda * max_delay)
-        (int weight_of_cost_path, int delay_of_cost_path) = smallest_cost_from_terminal(lambda, cost_to_terminal, path);
+        (long weight_of_cost_path, long delay_of_cost_path) = smallest_cost_from_terminal(lambda, cost_to_terminal, path);
 
         if (delay_of_cost_path <= max_delay && weight_of_cost_path <= _upper_bound_weight)
         {
@@ -314,7 +320,7 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="shortest_weight_to_terminal">The shortest weight to the terminal for each node (for weight bound pruning)</param>
     /// <param name="path">The array to store the predecessor edges for the current path</param>
     /// <param name="token">The cancellation token</param>
-    void dfs_dominance(Node node, Distances label, SortedLabelArray[] node_labels, int[] least_delay_to_terminal, int[] shortest_weight_to_terminal, Edge[] path, CancellationToken token)
+    void dfs_dominance(Node node, Distances label, SortedLabelArray[] node_labels, long[] least_delay_to_terminal, long[] shortest_weight_to_terminal, Edge[] path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 #if TEST
@@ -406,7 +412,7 @@ public sealed class LabelingDFSSolver : BaseSolver
 #if INSTRUMENTATION
             ++counters.number_of_labels; // label created, immediately discarded by lower delay bound, or expanded
 #endif
-            // feasibilty pruning:
+            // feasibility pruning:
             if (label.delay + delay[node.index_in_graph][edge.index_in_node_in] + least_delay_to_terminal[node_bottom.index_in_graph] <= max_delay
                 // weight pruning:
                 && label.weight + weight[node.index_in_graph][edge.index_in_node_in] + shortest_weight_to_terminal[node_bottom.index_in_graph] < _upper_bound_weight)
@@ -441,10 +447,10 @@ public sealed class LabelingDFSSolver : BaseSolver
 
     /// <summary>
     /// Enumerates all paths whose
-    ///     delay <= max_delay
-    ///     weight <= max_weight = upper_bound
-    ///     lower_bound = cost - lambda * max_delay <= upper_bound
-    /// Update the upper_bound each time a path is found with weight < max_weight
+    ///     delay &lt;= max_delay
+    ///     weight &lt;= max_weight = upper_bound
+    ///     lower_bound = cost - lambda * max_delay &lt;= upper_bound
+    /// Update the upper_bound each time a path is found with weight &lt; max_weight
     /// Do this by depth first traversal while only extending paths from any node
     /// if there is at least one weight and delay_to_terminal within the bounds
     /// </summary>
@@ -457,8 +463,8 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="least_weight_to_terminal">the shortest distance (weight) from each node to the terminal</param>
     /// <param name="path">stores the edges to reconstruct the shortest path</param>
     /// <param name="token">The cancellation token</param>
-    private void dfs_dual(Node node_top, int dist_weight, int dist_delay,
-        Lambda lambda, Distances[] least_cost_to_terminal, int[] least_delay_to_terminal, int[] least_weight_to_terminal, Edge[] path, CancellationToken token)
+    private void dfs_dual(Node node_top, long dist_weight, long dist_delay,
+        Lambda lambda, Distances[] least_cost_to_terminal, long[] least_delay_to_terminal, long[] least_weight_to_terminal, Edge[] path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
@@ -527,8 +533,6 @@ public sealed class LabelingDFSSolver : BaseSolver
                 dist_delay + delay[node_top.index_in_graph][edge.index_in_node_in], // with updated delay
                 lambda, least_cost_to_terminal, least_delay_to_terminal, least_weight_to_terminal, path, token);
         }
-
-        return;
     }
 
     #endregion

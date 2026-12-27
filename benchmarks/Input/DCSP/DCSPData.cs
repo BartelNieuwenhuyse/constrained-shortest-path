@@ -38,8 +38,8 @@ public class InputData
     private int[][] _delay = null!;
     public int[][] delay { set  { _delay = value; invalidate_cache(); } }
 
-    private int _max_delay;
-    public int max_delay { get => _max_delay; set { _max_delay = value; invalidate_cache(); } }
+    private long _max_delay;
+    public long max_delay { get => _max_delay; set { _max_delay = value; invalidate_cache(); } }
 
     public Input CreateInput()
     {
@@ -63,8 +63,8 @@ public class InputData
     /// <summary>
     /// Weight/Delay Paths
     /// </summary>
-    private int? _least_delay;
-    public int least_delay
+    private long? _least_delay;
+    public long least_delay
     {
         get
         {
@@ -73,8 +73,8 @@ public class InputData
         }
     }
 
-    private int? _shortest_weight;
-    public int shortest_weight
+    private long? _shortest_weight;
+    public long shortest_weight
     {
         get
         {
@@ -83,8 +83,8 @@ public class InputData
         }
     }
     
-    private int? _delay_along_shortest_weight;
-    public int delay_along_shortest_weight
+    private long? _delay_along_shortest_weight;
+    public long delay_along_shortest_weight
     {
         get
         {
@@ -107,12 +107,12 @@ public class InputData
     /// <summary>
     /// Internal helper to copy a jagged array
     /// </summary>
-    private static int[][] Copy(int[][] source)
+    private static T[][] Copy<T>(T[][] source)
     {
-        var copy = new int[source.Length][];
+        var copy = new T[source.Length][];
         for (int n = 0; n < source.Length; ++n)
         {
-            copy[n] = new int[source[n].Length];
+            copy[n] = new T[source[n].Length];
             Array.Copy(source[n], copy[n], source[n].Length);
         }
         return copy;
@@ -124,12 +124,12 @@ public class InputData
     /// i.e. the shortest path for cost
     /// </summary>
     /// <returns>the cost of the least cost path</returns>
-    private int ShortestPath(int[][] cost)
+    private long ShortestPath(int[][] cost)
     {
         // keep two distance arrays (least cost)
-        int[] cost_top = new int[max_width];     // least cost distance to nodes in layer l + 1 
-        int[] cost_bottom = new int[max_width];  // least cost distance to nodes in layer l
-        cost_top[0] = 0;                         // initialize least cost distance of source node to 0            
+        long[] cost_top = new long[max_width];     // least cost distance to nodes in layer l + 1 
+        long[] cost_bottom = new long[max_width];  // least cost distance to nodes in layer l
+        cost_top[0] = 0;                           // initialize least cost distance of source node to 0            
 
         for (int l = 0, n, e; l < number_of_layers - 1; ++l)
         {
@@ -137,7 +137,7 @@ public class InputData
             int[] layer_bottom = _graph_data.layers[l + 1];
 
             // initialize distance layer l + 1 to large
-            for (n = 0; n < layer_bottom.Length; ++n) cost_bottom[n] = int.MaxValue;
+            for (n = 0; n < layer_bottom.Length; ++n) cost_bottom[n] = Inf.PosInf;
 
             // iterate over each edge from layer l to layer l + 1
             for (n = 0; n < layer_top.Length; ++n)
@@ -151,11 +151,11 @@ public class InputData
                     if (check && layer_bottom[index_in_layer_bottom] != node_bottom) PrintFailedCheck($"Layers expected to have consecutive node indices"); 
 #endif
                     // calculate the least cost path
-                    int cost_edge = cost[node_top][e];
-                    if (cost_top[n] + cost_edge < cost_bottom[index_in_layer_bottom])
+                    long new_cost = cost_top[n] + cost[node_top][e];
+                    if (new_cost < cost_bottom[index_in_layer_bottom])
                     {
                         // shorter cost path found
-                        cost_bottom[index_in_layer_bottom] = cost_top[n] + cost_edge;
+                        cost_bottom[index_in_layer_bottom] = new_cost;
                     }
                 }
             }
@@ -173,16 +173,16 @@ public class InputData
     /// i.e. the shortest path for cost (weight)
     /// </summary>
     /// <returns>the delay of the shortest weight path</returns>
-    private int DelayAlongShortestWeight()
+    private long DelayAlongShortestWeight()
     {
         // keep two distance arrays (shortest weight)
-        int[] weight_top = new int[max_width];     // shortest weight distance to nodes in layer l + 1 
-        int[] weight_bottom = new int[max_width];  // shortest weight distance to nodes in layer l
-        weight_top[0] = 0;                         // initialize shortest weight distance of source node to 0
+        long[] weight_top = new long[max_width];     // shortest weight distance to nodes in layer l + 1 
+        long[] weight_bottom = new long[max_width];  // shortest weight distance to nodes in layer l
+        weight_top[0] = 0;                           // initialize shortest weight distance of source node to 0
 
-        int[] delay_top = new int[max_width];      // delay along shortest weight distance to nodes in layer l + 1 
-        int[] delay_bottom = new int[max_width];   // delay along shortest weight distance to nodes in layer l
-        delay_top[0] = 0;                          // initialize delay distance of source node to 0
+        long[] delay_top = new long[max_width];      // delay along shortest weight distance to nodes in layer l + 1 
+        long[] delay_bottom = new long[max_width];   // delay along shortest weight distance to nodes in layer l
+        delay_top[0] = 0;                            // initialize delay distance of source node to 0
 
         for (int l = 0, n, e; l < number_of_layers - 1; ++l)
         {
@@ -190,7 +190,7 @@ public class InputData
             int[] layer_bottom = _graph_data.layers[l + 1];
 
             // initialize distance layer l + 1 to large
-            for (n = 0; n < layer_bottom.Length; ++n) weight_bottom[n] = int.MaxValue;
+            for (n = 0; n < layer_bottom.Length; ++n) weight_bottom[n] = Inf.PosInf;
 
             // iterate over each edge from layer l to layer l + 1
             for (n = 0; n < layer_top.Length; ++n)
@@ -203,13 +203,12 @@ public class InputData
 #if TEST
                     if (check && layer_bottom[index_in_layer_bottom] != node_bottom) PrintFailedCheck($"Layers expected to have consecutive node indices"); 
 #endif
-
                     // calculate the shortest weight path
-                    int cost = _weight[node_top][e];
-                    if (weight_top[n] + cost < weight_bottom[index_in_layer_bottom])
+                    long new_weight = weight_top[n] + _weight[node_top][e];
+                    if (new_weight < weight_bottom[index_in_layer_bottom])
                     {
                         // shorter delay path found
-                        weight_bottom[index_in_layer_bottom] = weight_top[n] + cost;
+                        weight_bottom[index_in_layer_bottom] = new_weight;
 
                         // update the delay along the shortest weight path
                         delay_bottom[index_in_layer_bottom] = delay_top[n] + _delay[node_top][e];

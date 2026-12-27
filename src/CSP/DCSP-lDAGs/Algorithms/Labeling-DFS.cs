@@ -4,9 +4,9 @@ using DataStructures;
 
 #region helper classes
 
-using IntLabelHeap = DataStructures.Heap<Label<int>, MaxIntLabelComparer
+using LongLabelHeap = DataStructures.Heap<Label<long>, MaxLongLabelComparer
 #if INSTRUMENTATION
-    , DataStructures.HeapOpsCounter<Label<int>>
+    , DataStructures.HeapOpsCounter<Label<long>>
 #endif
 >;
 
@@ -22,7 +22,7 @@ using SortedLabelArray = DataStructures.SortedArray<Distances, DistancesComparer
     >;
 
 /// <summary>
-/// Representation of a equivalence interval
+/// Representation of an equivalence interval
 ///     Interval [low_delay, high_delay): low_delay is inclusive, high exclusive
 ///     Tracks that: any delay from source that falls within this interval can complete its path to terminal with weight_to_terminal
 ///                  where weight_to_terminal is the best weight completion possible
@@ -32,9 +32,9 @@ using SortedLabelArray = DataStructures.SortedArray<Distances, DistancesComparer
 /// </summary>
 struct Interval
 {
-    public int low_delay;
-    public int high_delay;
-    public int weight_to_terminal;
+    public long low_delay;
+    public long high_delay;
+    public long weight_to_terminal;
 }
 readonly struct IntervalLowComparer : IComparer<Interval>
 {
@@ -45,9 +45,9 @@ readonly struct IntervalLowComparer : IComparer<Interval>
         return 0;
     }
 }
-readonly struct MaxIntLabelComparer : IComparer<Label<int>>
+readonly struct MaxLongLabelComparer : IComparer<Label<long>>
 {
-    public int Compare(Label<int> x, Label<int> y)
+    public int Compare(Label<long> x, Label<long> y)
     {
         // we reverse the comparison, as it is intended for a max_heap
         // but heap implementation supports min_heap!
@@ -56,20 +56,25 @@ readonly struct MaxIntLabelComparer : IComparer<Label<int>>
         return 0;
     }
 }
-readonly struct IntervalLowDelayComparer : IComparer<Interval, int>
+readonly struct IntervalLowDelayComparer : IComparer<Interval, long>
 {
-    public int Compare(Interval x, int y)
+    public int Compare(Interval x, long y)
     {
         if (x.low_delay < y) return -1;
         if (x.low_delay > y) return 1;
         return 0;
     }
-    public int Compare(int y, Interval x)
+    public int Compare(long y, Interval x)
     {
         if (x.low_delay < y) return 1;
         if (x.low_delay > y) return -1;
         return 0;
     }
+}
+public struct IntervalPredecessor
+{
+    public int index_of_edge;
+    public long low_delay_pred;
 }
 readonly struct DistancesComparer : IComparer<Distances>
 {
@@ -80,15 +85,15 @@ readonly struct DistancesComparer : IComparer<Distances>
         return 0;
     }
 }
-readonly struct DistancesDelayComparer : IComparer<Distances, int>
+readonly struct DistancesDelayComparer : IComparer<Distances, long>
 {
-    public int Compare(Distances x, int y)
+    public int Compare(Distances x, long y)
     {
         if (x.delay < y) return -1;
         if (x.delay > y) return 1;
         return 0;
     }
-    public int Compare(int y, Distances x)
+    public int Compare(long y, Distances x)
     {
         if (x.delay < y) return 1;
         if (x.delay > y) return -1;
@@ -114,8 +119,18 @@ class PostDFSRecursionWorkspace
 }
 #endregion
 
+/// <summary>
+/// Solver for the Delay Constrained Shortest Path problem
+/// Using labelling techniques in a depth first recursion
+/// </summary>
 public sealed class LabelingDFSSolver : BaseSolver
 {
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="input">The problem input data for the solver</param>
+    /// <param name="verbose">Whether to enable verbose output.</param>
+    /// <param name="check">Whether to perform checks.</param>
     public LabelingDFSSolver(Input input
 #if TEST
         , bool verbose
@@ -138,7 +153,8 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// from successor domination to prune future labels on dominance
     /// </summary>
     /// <param name="incumbent">the best solution found so far</param>
-    public Solution run_dfs_back_dominance(int incumbent, CancellationToken token)
+    /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
+    public Solution run_dfs_back_dominance(long incumbent, CancellationToken token)
     {
 #if PRINT_PROGRESS
         PrintStart();
@@ -148,14 +164,14 @@ public sealed class LabelingDFSSolver : BaseSolver
         counters.number_of_labels = 0;
 #endif
         // data structures
-        int[] delay_to_terminal = new int[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
-        int[] weight_to_terminal = new int[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
+        long[] delay_to_terminal = new long[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
+        long[] weight_to_terminal = new long[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
         Edge[] path = new Edge[graph.number_of_nodes];             // track edges to reconstruct the actual path during the depth first traversal
 
         // calculate the shortest node-to-terminal distances
         // in distance metric (delay)
         // to be used for lower bound pruning (label's delay + least_delay_to_terminal > max_delay)
-        (int delay_path, int weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
+        (long delay_path, long weight_of_delay_path) = least_delay_from_terminal(delay_to_terminal, path);
 
         if (delay_path > max_delay)
         {
@@ -186,7 +202,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // calculate the shortest node-to-terminal distances
         // in distance metric (weight)
         // to be used for weight bound pruning (label's weight + least_weight_to_terminal > _upper_bound_weight)
-        (int weight_path, int delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
+        (long weight_path, long delay_of_weight_path) = shortest_weight_from_terminal(weight_to_terminal, path);
 
         if (delay_of_weight_path <= max_delay)
         {
@@ -213,7 +229,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             node_dominators[n] = new SortedLabelArray(0, 1, new DistancesComparer()
 #if INSTRUMENTATION
-                , new SortedArrayOpsCounter<Distances>((int n) => counters.number_of_ops += n, () => ++counters.number_of_ops)
+                , new SortedArrayOpsCounter<Distances>(ops => counters.number_of_ops += ops, () => ++counters.number_of_ops)
 #endif
 #if TEST
                 , check
@@ -226,7 +242,7 @@ public sealed class LabelingDFSSolver : BaseSolver
             node_dominators[n].insert(new Distances()
             {
                 delay = max_delay - delay_to_terminal[n] + 1,
-                weight = int.MinValue
+                weight = Inf.NegInf
             });
         }
 
@@ -251,9 +267,16 @@ public sealed class LabelingDFSSolver : BaseSolver
 #endif
                 );
     }
+    
+    /// <summary>
+    /// Does a depth first traversal carrying accumulated (weight,delay) from source as in label setting
+    /// Keeps a set of the none-dominated (weight,delay) pairs derived after all children of a node are visited in dfs, before backtracking
+    /// from successor domination to prune future labels on dominance
+    /// </summary>
+    /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
     public Solution run_dfs_back_dominance(CancellationToken token)
     {
-        return run_dfs_back_dominance(int.MaxValue, token);
+        return run_dfs_back_dominance(Inf.PosInf, token);
     }
 
     /// <summary>
@@ -264,6 +287,7 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// Future labels visiting this node that fall in [L,U) can immediately backtrack
     ///     base case: U = min(successor U), L = max(successor L)
     /// </summary>
+    /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
     public Solution run_dfs_delay_completion_equivalence(CancellationToken token)
     {
 #if PRINT_PROGRESS
@@ -274,8 +298,8 @@ public sealed class LabelingDFSSolver : BaseSolver
         counters.number_of_labels = 0;
 #endif
         // data structures
-        int[] delay_to_terminal = new int[graph.number_of_nodes];                // shortest distance from each node to the terminal for cost (delay)
-        Predecessor[][] predecessors = new Predecessor[graph.number_of_nodes][]; // predecessor structures for path reconstruction, stores the edge and successor interval that led to the best weight completion to terminal for each interval at each node
+        long[] delay_to_terminal = new long[graph.number_of_nodes];                // shortest distance from each node to the terminal for cost (delay)
+        IntervalPredecessor[][] predecessors = new IntervalPredecessor[graph.number_of_nodes][]; // predecessor structures for path reconstruction, stores the edge and successor interval that led to the best weight completion to terminal for each interval at each node
 
         // set of intervals per node
         SortedIntervalArray[] intervals = new SortedIntervalArray[graph.number_of_nodes];
@@ -283,7 +307,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             intervals[n] = new SortedIntervalArray(0, 1, new IntervalLowComparer()
 #if INSTRUMENTATION
-                , new SortedArrayOpsCounter<Interval>((int n) => counters.number_of_ops += n, () => ++counters.number_of_ops)
+                , new SortedArrayOpsCounter<Interval>(ops => counters.number_of_ops += ops, () => ++counters.number_of_ops)
 #endif
 #if TEST
                 , check
@@ -295,7 +319,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // in distance metric (delay)
         // to be used for lower bound pruning (label's delay + least_delay_to_terminal > max_delay)
         Edge[] path = new Edge[graph.number_of_nodes]; // todo: when we prune on _upper_bound_weight, we'll use this as the best path so far
-        (int delay_path, _) = least_delay_from_terminal(delay_to_terminal, path);
+        (long delay_path, _) = least_delay_from_terminal(delay_to_terminal, path);
 
         if (delay_path > max_delay)
         {
@@ -311,7 +335,7 @@ public sealed class LabelingDFSSolver : BaseSolver
             );
         }
         _feasibility = Feasibility.feasible;
-        _upper_bound_weight = int.MaxValue;
+        _upper_bound_weight = Inf.PosInf;
 
         // initialize every node with an interval that captures infeasible partial paths
         // where delay from source + least delay to terminal > max_delay
@@ -319,9 +343,9 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             intervals[n].insert(new Interval()
             {
-                high_delay = int.MaxValue,
+                high_delay = Inf.PosInf,
                 low_delay = max_delay - delay_to_terminal[n] + 1,
-                weight_to_terminal = int.MaxValue
+                weight_to_terminal = Inf.PosInf
             });
         }
         // add the feasible interval to the terminal as well:
@@ -330,7 +354,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         intervals[graph.terminal.index_in_graph].insert(new Interval()
         {
             high_delay = max_delay + 1,
-            low_delay = int.MinValue,
+            low_delay = Inf.NegInf,
             weight_to_terminal = 0
         });
 #if INSTRUMENTATION
@@ -368,13 +392,14 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <summary>
     /// Does a depth first traversal carrying accumulated (weight,delay) from source as in label setting
     /// After all children of a node are visited in dfs, before backtracking
-    /// an delay interval [L,U) is calculated for which all incoming delays in this interval
+    /// a delay interval [L,U) is calculated for which all incoming delays in this interval
     /// have the same delay feasible, shortest weight path to terminal
     /// Future labels visiting this node that fall in [L,U) can immediately backtrack
     ///     case with dominance on partial paths node-to-terminal during backtrack:
     ///         U = U of interval with smallest feasible-weight-to-terminal (above U best weight completion becomes infeasible)
     ///         L = max(successor L) whose weight-to-terminal is smaller than smallest feasible-weight-to-terminal (below L a better weight completion becomes feasible)
     /// </summary>
+    /// <param name="token">Token that will break out of the computation (throw) when cancellation is set</param>
     public Solution run_dfs_weight_completion_equivalence(CancellationToken token)
     {
 #if PRINT_PROGRESS
@@ -385,14 +410,14 @@ public sealed class LabelingDFSSolver : BaseSolver
         counters.number_of_labels = 0;
 #endif
         // data structures
-        int[] delay_to_terminal = new int[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
-        int[] weight_to_terminal = new int[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
-        Predecessor[][] predecessors = new Predecessor[graph.number_of_nodes][]; // predecessor structures for path reconstruction, stores the edge and successor interval that led to the best weight completion to terminal for each interval at each node
+        long[] delay_to_terminal = new long[graph.number_of_nodes];  // shortest distance from each node to the terminal for cost (delay)
+        long[] weight_to_terminal = new long[graph.number_of_nodes]; // shortest distance from each node to the terminal for cost (weight)
+        IntervalPredecessor[][] predecessors = new IntervalPredecessor[graph.number_of_nodes][]; // predecessor structures for path reconstruction, stores the edge and successor interval that led to the best weight completion to terminal for each interval at each node
 
-        IntLabelHeap[] heaps = new IntLabelHeap[graph.number_of_layers];      // workspace for each node to store intermediate results from the recursive calls to children, so we don't have to allocate memory for each recursive call
-        for (int l = 0; l < graph.number_of_layers; ++l) heaps[l] = new IntLabelHeap(graph.max_edges_out_of_node, new MaxIntLabelComparer()
+        LongLabelHeap[] heaps = new LongLabelHeap[graph.number_of_layers];      // workspace for each node to store intermediate results from the recursive calls to children, so we don't have to allocate memory for each recursive call
+        for (int l = 0; l < graph.number_of_layers; ++l) heaps[l] = new LongLabelHeap(graph.max_edges_out_of_node, new MaxLongLabelComparer()
 #if INSTRUMENTATION
-            , new HeapOpsCounter<Label<int>>(() => ++counters.number_of_ops)
+            , new HeapOpsCounter<Label<long>>(() => ++counters.number_of_ops)
 #endif
 #if TEST
             , check
@@ -405,7 +430,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             intervals[n] = new SortedIntervalArray(0, 1, new IntervalLowComparer()
 #if INSTRUMENTATION
-                , new SortedArrayOpsCounter<Interval>((int n) => counters.number_of_ops += n, () => ++counters.number_of_ops)
+                , new SortedArrayOpsCounter<Interval>(ops => counters.number_of_ops += ops, () => ++counters.number_of_ops)
 #endif
 #if TEST
                 , check
@@ -417,7 +442,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         // in distance metric (delay)
         // to be used for lower bound pruning (label's delay + least_delay_to_terminal > max_delay)
         Edge[] path = new Edge[graph.number_of_nodes]; // todo: when we prune on _upper_bound_weight, we'll use this as the best path so far
-        (int delay_path, _) = least_delay_from_terminal(delay_to_terminal, path);
+        (long delay_path, _) = least_delay_from_terminal(delay_to_terminal, path);
 
         if (delay_path > max_delay)
         {
@@ -433,7 +458,7 @@ public sealed class LabelingDFSSolver : BaseSolver
                 );
         }
         _feasibility = Feasibility.feasible;
-        _upper_bound_weight = int.MaxValue;
+        _upper_bound_weight = Inf.PosInf;
 
         // calculate the shortest node-to-terminal distances
         // in distance metric (weight)
@@ -446,9 +471,9 @@ public sealed class LabelingDFSSolver : BaseSolver
         {
             intervals[n].insert(new Interval()
             {
-                high_delay = int.MaxValue,
+                high_delay = Inf.PosInf,
                 low_delay = max_delay - delay_to_terminal[n] + 1,
-                weight_to_terminal = int.MaxValue
+                weight_to_terminal = Inf.PosInf
             });
         }
         // add the feasible interval to the terminal as well:
@@ -457,7 +482,7 @@ public sealed class LabelingDFSSolver : BaseSolver
         intervals[graph.terminal.index_in_graph].insert(new Interval()
         {
             high_delay = max_delay + 1,
-            low_delay = int.MinValue,
+            low_delay = Inf.NegInf,
             weight_to_terminal = 0
         });
 #if INSTRUMENTATION
@@ -507,9 +532,9 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="least_delay_to_terminal">the least delay from each node to the terminal</param>
     /// <param name="shortest_weight_to_terminal">the shortest weight from each node to the terminal</param>
     /// <param name="path">the current path from source to this node</param>
-    /// <param name="workspaces">the workspaces for temporary storage during DFS</param>
+    /// <param name="node_workspaces">the workspaces for temporary storage during DFS</param>
     /// <param name="token">the cancellation token to observe</param>
-    int dfs_back_dominance(Node node, Distances label, SortedLabelArray[] node_dominators, int[] least_delay_to_terminal, int[] shortest_weight_to_terminal, Edge[] path, PostDFSRecursionWorkspace[] node_workspaces, CancellationToken token)
+    int dfs_back_dominance(Node node, Distances label, SortedLabelArray[] node_dominators, long[] least_delay_to_terminal, long[] shortest_weight_to_terminal, Edge[] path, PostDFSRecursionWorkspace[] node_workspaces, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 #if TEST
@@ -538,8 +563,8 @@ public sealed class LabelingDFSSolver : BaseSolver
         // it will be calculated from the successor dominators
         Distances dominator = new Distances()
         {
-            delay = int.MinValue,
-            weight = int.MinValue
+            delay = Inf.NegInf,
+            weight = Inf.NegInf
         };
 
         if (node == graph.terminal)
@@ -592,7 +617,7 @@ public sealed class LabelingDFSSolver : BaseSolver
                         Console.WriteLine($"Label ({label.weight + weight[node.index_in_graph][edge.index_in_node_in]},{label.delay + delay[node.index_in_graph][edge.index_in_node_in]}) not reaching node {node_bottom.index_in_graph} pruned by incumbent");
                     }
 #endif
-                    // act as if it is dominated by (_upper_bound_weight- shortest_weight_to_terminal, int.MinValue)
+                    // act as if it is dominated by (_upper_bound_weight- shortest_weight_to_terminal, NegInf)
                     if (dominator.weight < _upper_bound_weight - weight[node.index_in_graph][edge.index_in_node_in] - shortest_weight_to_terminal[edge.index_in_graph_of_node_out])
                     {
                         dominator.weight = _upper_bound_weight - weight[node.index_in_graph][edge.index_in_node_in] - shortest_weight_to_terminal[edge.index_in_graph_of_node_out];
@@ -694,7 +719,7 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="node_predecessors">predecessor structures for path reconstruction</param>
     /// <param name="token">cancellation token</param>
     /// <returns>index of the interval that the label falls into</returns>
-    private int dfs_delay_completion_equivalence(Node node, Distances label, SortedIntervalArray[] node_intervals, int[] least_delay_to_terminal, Predecessor[][] node_predecessors, CancellationToken token)
+    private int dfs_delay_completion_equivalence(Node node, Distances label, SortedIntervalArray[] node_intervals, long[] least_delay_to_terminal, IntervalPredecessor[][] node_predecessors, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 #if TEST
@@ -741,11 +766,11 @@ public sealed class LabelingDFSSolver : BaseSolver
             // Construct a new interval from the children
             Interval interval = new Interval()
             {
-                high_delay = int.MaxValue,
-                low_delay = int.MinValue,
-                weight_to_terminal = int.MaxValue
+                high_delay = Inf.PosInf,
+                low_delay = Inf.NegInf,
+                weight_to_terminal = Inf.PosInf
             };
-            Predecessor pred = new Predecessor();
+            IntervalPredecessor pred = new IntervalPredecessor();
 
             // recurse to children
             for (int e = 0; e < node.number_of_edges_out; ++e)
@@ -774,9 +799,9 @@ public sealed class LabelingDFSSolver : BaseSolver
                     interval.weight_to_terminal = successor_interval.weight_to_terminal + weight[node.index_in_graph][edge.index_in_node_in];
 
                     // store the edge and successor interval that led to the best weight completion to terminal for this interval
-                    pred = new Predecessor() {
+                    pred = new IntervalPredecessor() {
                         index_of_edge = edge.index_in_node_in,
-                        k_pred = successor_interval.low_delay   // store the low_delay of the successor interval as this is a stable identifier, the index changes as new intervals are added to the successor node
+                        low_delay_pred = successor_interval.low_delay   // store the low_delay of the successor interval as this is a stable identifier, the index changes as new intervals are added to the successor node
                     };
                 }
                 // set L to the max L of all children
@@ -814,7 +839,7 @@ public sealed class LabelingDFSSolver : BaseSolver
             }
 
             // cache the predecessor for path reconstruction
-            ref Predecessor[] predecessors = ref node_predecessors[node.index_in_graph];
+            ref IntervalPredecessor[] predecessors = ref node_predecessors[node.index_in_graph];
             ensure(ref predecessors, intervals.array_size - 1);
             insert(ref predecessors, intervals.array_size - 2, index, pred);
 
@@ -831,8 +856,10 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="least_delay_to_terminal">array of the least delay from each node to the terminal</param>
     /// <param name="shortest_weight_to_terminal">array of the shortest weight from each node to the terminal</param>
     /// <param name="node_heaps">workspace for each node to store intermediate results from the recursive calls to children</param>
+    /// <param name="node_predecessors">predecessor structures for path reconstruction</param>
+    /// <param name="token">the cancellation token to observe</param>
     /// <returns>index of the interval that the label falls into</returns>
-    private int dfs_weight_completion_equivalence(Node node, Distances label, SortedIntervalArray[] node_intervals, int[] least_delay_to_terminal, int[] shortest_weight_to_terminal, IntLabelHeap[] node_heaps, Predecessor[][] node_predecessors, CancellationToken token)
+    private int dfs_weight_completion_equivalence(Node node, Distances label, SortedIntervalArray[] node_intervals, long[] least_delay_to_terminal, long[] shortest_weight_to_terminal, LongLabelHeap[] node_heaps, IntervalPredecessor[][] node_predecessors, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 #if TEST
@@ -879,15 +906,15 @@ public sealed class LabelingDFSSolver : BaseSolver
             // Construct a new interval from the children
             Interval interval = new Interval()
             {
-                high_delay = int.MinValue,
-                low_delay = int.MinValue,
-                weight_to_terminal = int.MaxValue
+                high_delay = Inf.NegInf,
+                low_delay = Inf.NegInf,
+                weight_to_terminal = Inf.PosInf
             };
-            Predecessor pred = new Predecessor();
+            IntervalPredecessor pred = new IntervalPredecessor();
 
             // place each out edge into a max heap
             // that has the highest low_delay on top
-            ref IntLabelHeap max_heap = ref node_heaps[node.index_of_layer];
+            ref LongLabelHeap max_heap = ref node_heaps[node.index_of_layer];
             max_heap.heap_size = node.number_of_edges_out;
 
             // recurse to children
@@ -916,20 +943,20 @@ public sealed class LabelingDFSSolver : BaseSolver
                     interval.weight_to_terminal = successor_interval.weight_to_terminal + weight[node.index_in_graph][edge.index_in_node_in];
 
                     // store the edge and successor interval that led to the best weight completion to terminal for this interval
-                    pred = new Predecessor()
+                    pred = new IntervalPredecessor()
                     {
                         index_of_edge = edge.index_in_node_in,
-                        k_pred = successor_interval.low_delay   // store the low_delay of the successor interval as this is a stable identifier, the index changes as new intervals are added to the successor node
+                        low_delay_pred = successor_interval.low_delay   // store the low_delay of the successor interval as this is a stable identifier, the index changes as new intervals are added to the successor node
                     };
                 }
 
                 // cache the successor identifier for later processing,
                 // to get the lower bound on the low_delay of the interval we first need the best feasible completion weight to terminal,
                 // which we only know after the first loop
-                max_heap.heap[e] = new Label<int>()
+                max_heap.heap[e] = new Label<long>()
                 {
                     // interval ordered by low_delay
-                    dist = successor_interval.low_delay == int.MinValue ? int.MinValue : successor_interval.low_delay - delay[node.index_in_graph][edge.index_in_node_in],
+                    dist = successor_interval.low_delay == Inf.NegInf ? Inf.NegInf : successor_interval.low_delay - delay[node.index_in_graph][edge.index_in_node_in],
                     pred = { index_of_edge = e, k_pred = successor_index }  // keep which edge and interval at node_bottom this was derived from
                 };
             }
@@ -940,7 +967,7 @@ public sealed class LabelingDFSSolver : BaseSolver
             while (max_heap.heap_size > 0)
             {
                 // peek top of heap
-                ref Label<int> max_low = ref max_heap.heap[0];
+                ref Label<long> max_low = ref max_heap.heap[0];
 
                 // get the corresponding interval
                 Edge edge = node.edges_out[max_low.pred.index_of_edge];
@@ -962,7 +989,7 @@ public sealed class LabelingDFSSolver : BaseSolver
                 if (--max_low.pred.k_pred >= 0)
                 {
                     ref Interval successor_interval = ref node_intervals[node_bottom.index_in_graph].sorted_array[max_low.pred.k_pred];
-                    max_low.dist = successor_interval.low_delay == int.MinValue ? int.MinValue : successor_interval.low_delay - delay[node.index_in_graph][edge.index_in_node_in];
+                    max_low.dist = successor_interval.low_delay == Inf.NegInf ? Inf.NegInf : successor_interval.low_delay - delay[node.index_in_graph][edge.index_in_node_in];
                     max_heap.sift_down(0);
                 }
                 else
@@ -995,9 +1022,8 @@ public sealed class LabelingDFSSolver : BaseSolver
                 intervals.sorted_array[index] = interval;
 
                 // cache the predecessor for path reconstruction
-                ref Predecessor[] predecessors = ref node_predecessors[node.index_in_graph];
+                ref IntervalPredecessor[] predecessors = ref node_predecessors[node.index_in_graph];
                 predecessors[index] = pred;
-
             }
             else
             {
@@ -1005,7 +1031,7 @@ public sealed class LabelingDFSSolver : BaseSolver
                 intervals.insert(index, interval);
 
                 // cache the predecessor for path reconstruction
-                ref Predecessor[] predecessors = ref node_predecessors[node.index_in_graph];
+                ref IntervalPredecessor[] predecessors = ref node_predecessors[node.index_in_graph];
                 ensure(ref predecessors, intervals.array_size - 1);
                 insert(ref predecessors, intervals.array_size - 2, index, pred);
             }
@@ -1026,7 +1052,7 @@ public sealed class LabelingDFSSolver : BaseSolver
                     if (intervals.sorted_array[k].low_delay > intervals.sorted_array[k].high_delay) { PrintFailedCheck("low delay should be smaller than high delay"); }
 
                     if (k == intervals.array_size - 1) continue; // skip the infeasible interval
-                    int best_feasible_weight = find_best_feasible_weight(node, new Distances() { delay = intervals.sorted_array[k].low_delay, weight = 0 });
+                    long best_feasible_weight = find_best_feasible_weight(node, new Distances() { delay = intervals.sorted_array[k].low_delay, weight = 0 });
                     if (best_feasible_weight != intervals.sorted_array[k].weight_to_terminal) { PrintFailedCheck($"Best feasible weight {best_feasible_weight} should be {intervals.sorted_array[k].weight_to_terminal}"); }
                     if (best_feasible_weight != find_best_feasible_weight(node, new Distances() { delay = intervals.sorted_array[k].high_delay - 1, weight = 0 })) { PrintFailedCheck($"Best feasible {best_feasible_weight} should be consistent across interval [{intervals.sorted_array[k].low_delay},{intervals.sorted_array[k].high_delay})"); }
                     if (best_feasible_weight >= find_best_feasible_weight(node, new Distances() { delay = intervals.sorted_array[k].high_delay, weight = 0 })) { PrintFailedCheck($"Best feasible {best_feasible_weight} should get worse if delay increases beyond {intervals.sorted_array[k].high_delay}"); }
@@ -1056,21 +1082,21 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="predecessors"></param>
     /// <param name="node_intervals"></param>
     /// <param name="path"></param>
-    private void path_from_interval_predecessors(Predecessor[][] predecessors, SortedIntervalArray[] node_intervals, Edge[] path)
+    private void path_from_interval_predecessors(IntervalPredecessor[][] predecessors, SortedIntervalArray[] node_intervals, Edge[] path)
     {
         Node node = graph.source;
         int index = 0;
 
         for (int l = 1; l < graph.number_of_layers; ++l)
         {
-            ref Predecessor pred = ref predecessors[node.index_in_graph][index];
+            ref IntervalPredecessor pred = ref predecessors[node.index_in_graph][index];
             Edge edge = node.edges_out[pred.index_of_edge];
             path[l] = edge;
             node = edge.node_out(graph);
-            index = node_intervals[node.index_in_graph].predecessor(pred.k_pred, new IntervalLowDelayComparer());
+            index = node_intervals[node.index_in_graph].predecessor(pred.low_delay_pred, new IntervalLowDelayComparer());
         }
     }
-    private Edge[] get_path_from_interval_predecessors(Predecessor[][] node_predecessors, SortedIntervalArray[] node_intervals)
+    private Edge[] get_path_from_interval_predecessors(IntervalPredecessor[][] node_predecessors, SortedIntervalArray[] node_intervals)
     {
         Edge[] path = new Edge[graph.number_of_layers];
         path_from_interval_predecessors(node_predecessors, node_intervals, path);
@@ -1091,25 +1117,25 @@ public sealed class LabelingDFSSolver : BaseSolver
     /// <param name="node"></param>
     /// <param name="label"></param>
     /// <returns></returns>
-    int find_best_feasible_weight(Node node, Distances label)
+    long find_best_feasible_weight(Node node, Distances label)
     {
         if (node == graph.terminal)
         {
             return label.weight;
         }
 
-        int best_feasible_weight = int.MaxValue;
+        long best_feasible_weight = Inf.PosInf;
 
         for (int e = 0; e < node.number_of_edges_out; ++e)
         {
             Edge edge = node.edges_out[e];
             Node node_bottom = edge.node_out(graph);
 
-            if (label.delay == int.MinValue || label.delay + delay[node.index_in_graph][edge.index_in_node_in] <= max_delay)
+            if (label.delay == Inf.NegInf || label.delay + delay[node.index_in_graph][edge.index_in_node_in] <= max_delay)
             {
-                int best_feasible_weight_along_edge = find_best_feasible_weight(node_bottom, new Distances()
+                long best_feasible_weight_along_edge = find_best_feasible_weight(node_bottom, new Distances()
                 {
-                    delay = label.delay == int.MinValue ? int.MinValue : label.delay + delay[node.index_in_graph][edge.index_in_node_in],
+                    delay = label.delay == Inf.NegInf ? Inf.NegInf : label.delay + delay[node.index_in_graph][edge.index_in_node_in],
                     weight = label.weight + weight[node.index_in_graph][edge.index_in_node_in]
                 });
                 if (best_feasible_weight_along_edge < best_feasible_weight)

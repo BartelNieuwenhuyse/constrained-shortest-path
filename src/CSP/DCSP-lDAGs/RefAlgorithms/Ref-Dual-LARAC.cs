@@ -2,8 +2,18 @@
 
 namespace DelayConstrainedShortestPath.RefAlgorithms;
 
+/// <summary>
+/// Reference dual solvers using cutting planes
+/// Implements LARAC
+/// </summary>
 public sealed class DualCuttingPlaneSolver : BaseDualSolver
 {
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="input">The problem input data for the solver</param>
+    /// <param name="verbose">Whether to enable verbose output.</param>
+    /// <param name="check">Whether to perform checks.</param>
     public DualCuttingPlaneSolver(Input input
 #if TEST
         , bool verbose
@@ -33,12 +43,12 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         _iteration = 1;
 
         // Initialize workspaces
-        PathWorkSpace<int> path_workspace = new PathWorkSpace<int>(graph.max_width);
+        PathWorkSpace<long> path_workspace = new PathWorkSpace<long>(graph.max_width);
         PathCostWorkSpace path_cost_workspace = new PathCostWorkSpace(graph.max_width);
             
         // start with the shortest weight path
-        int weight_path_weight = shortest_weight(path_workspace);
-        int weight_path_delay = path_delay_from_first_edge();
+        long weight_path_weight = shortest_weight(path_workspace);
+        long weight_path_delay = path_delay_from_first_edge();
 #if INSTRUMENTATION
 		++counters.number_of_paths; // shortest weight path
 #endif
@@ -67,7 +77,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 #endif
         // calculate the least delay path
         _iteration++;
-        int delay_path_delay = least_delay(path_workspace);
+        long delay_path_delay = least_delay(path_workspace);
 #if INSTRUMENTATION
 		++counters.number_of_paths; // least delay path
 #endif
@@ -87,7 +97,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         _feasibility = Feasibility.feasible;
         _upper_bound_path = get_path_from_first_edge();
 
-        int delay_path_weight = path_weight_from_first_edge();
+        long delay_path_weight = path_weight_from_first_edge();
 #if PRINT_PROGRESS
         PrintIteration(null, delay_path_weight, delay_path_delay, Feasibility.feasible);
 #endif
@@ -99,7 +109,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         BigInteger? lower_bound_upper_num = null;
         long lower_bound_upper_den = 1;
 #endif
-        int cost_path_delay;
+        long cost_path_delay;
         do
         {
             token.ThrowIfCancellationRequested();
@@ -113,7 +123,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             if (verbose) { Console.WriteLine(); Console.WriteLine($"lambda: {lambda.as_double}"); }
 #endif
             // calculate smallest aggregated cost path with new lambda
-            (int cost_path_weight, cost_path_delay) = smallest_cost(lambda, path_cost_workspace);
+            (long cost_path_weight, cost_path_delay) = smallest_cost(lambda, path_cost_workspace);
 #if INSTRUMENTATION
             ++counters.number_of_paths; // path for new lambda estimate
 #endif
@@ -218,12 +228,12 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 
         // data structures 
         int[] equality_subgraph = new int[graph.number_of_nodes]; // for the equality graph (first n edges of node are in equality graph)
-        PathWorkSpace<int> path_workspace = new PathWorkSpace<int>(graph.max_width);
+        PathWorkSpace<long> path_workspace = new PathWorkSpace<long>(graph.max_width);
         PathCostWorkSpace path_cost_workspace = new PathCostWorkSpace(graph.max_width);
 
         // start with the shortest weight path
-        int weight_path_weight = equality_weight_graph(equality_subgraph, path_workspace);
-        int weight_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace);
+        long weight_path_weight = equality_weight_graph(equality_subgraph, path_workspace);
+        long weight_path_delay = least_delay_on_equality_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         counters.number_of_paths += 2; // shortest weight path
 #endif
@@ -252,7 +262,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
 #endif
         // calculate the least delay path
         _iteration++;
-        int delay_path_delay = equality_delay_graph(equality_subgraph, path_workspace);
+        long delay_path_delay = equality_delay_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         ++counters.number_of_paths; // least delay path
 #endif
@@ -270,7 +280,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
                                 );
         }
         _feasibility = Feasibility.feasible;
-        int delay_path_weight = shortest_weight_on_equality_graph(equality_subgraph, path_workspace);
+        long delay_path_weight = shortest_weight_on_equality_graph(equality_subgraph, path_workspace);
 #if INSTRUMENTATION
         ++counters.number_of_paths; // shortest weight path on equality graph
 #endif
@@ -285,7 +295,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
         BigInteger? lower_bound_upper_num = null;
         long lower_bound_upper_den = 1;
 #endif
-        int cost_path_delay;
+        long cost_path_delay;
         do
         {
             token.ThrowIfCancellationRequested();
@@ -302,7 +312,7 @@ public sealed class DualCuttingPlaneSolver : BaseDualSolver
             }
 #endif
             // calculate shortest aggregated cost path with new lambda
-            (int cost_path_weight, cost_path_delay) = equality_graph(lambda, equality_subgraph, path_cost_workspace);
+            (long cost_path_weight, cost_path_delay) = equality_graph(lambda, equality_subgraph, path_cost_workspace);
 #if INSTRUMENTATION
             ++counters.number_of_paths; // path for new lambda estimate
 #endif

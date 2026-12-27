@@ -12,15 +12,15 @@ public struct InstanceData : ICsvRecord
     public int height { get; set; }
 
     // problem difficulty: weight - delay correlation, delay tightness
-    public double weight_delay_correlation { get; set; }
-    public double pow_edge_delay { get; set; }
-    public double pow_edge_weight { get; set; }
-    public double delay_constraint_limit { get; set; }
-    public double least_delay { get; set; }
-    public double delay_along_least_weight_path { get; set; }
+    public int weight_delay_correlation { get; set; }
+    public int pow_edge_delay { get; set; }
+    public int pow_edge_weight { get; set; }
+    public long delay_constraint_limit { get; set; }
+    public long least_delay { get; set; }
+    public long delay_along_least_weight_path { get; set; }
 
     // solution quality: optimality and duality gap
-    public int unconstrained_least_weight { get; set; }
+    public long unconstrained_least_weight { get; set; }
     
     public static string Header =>
         // instance identifier

@@ -13,12 +13,12 @@ public abstract class BaseSolver
     /// <summary>
     /// Problem data:
     /// min weight[i,j] * x[i,j]
-    /// s.t. delay[i,j] * x[i,j] < max_delay
+    /// s.t. delay[i,j] * x[i,j] &lt; max_delay
     /// </summary>
     protected Graph graph;
     protected int[][] weight;
     protected int[][] delay;
-    protected int max_delay;
+    protected long max_delay;
 
     /// <summary>
     /// Solution
@@ -26,16 +26,16 @@ public abstract class BaseSolver
     protected Feasibility _feasibility;
 
     // primal solution
-    protected int _upper_bound_weight = int.MaxValue;
-    protected int _upper_bound_delay;
+    protected long _upper_bound_weight = Inf.PosInf;
+    protected long _upper_bound_delay;
     protected Edge[] _upper_bound_path = Array.Empty<Edge>();
 
-    protected void set_primal_solution(int path_weight, int path_delay, Edge[] path)
+    protected void set_primal_solution(long path_weight, long path_delay, Edge[] path)
     {
         set_primal_solution(path_weight, path_delay);
         this._upper_bound_path = path;
     }
-    protected void set_primal_solution(int path_weight, int path_delay)
+    protected void set_primal_solution(long path_weight, long path_delay)
     {
 #if PRINT_PROGRESS
         PrintIteration(path_weight, path_delay, Feasibility.feasible);
@@ -48,13 +48,13 @@ public abstract class BaseSolver
     /// <summary>
     /// debugging by automatic checks and printing the problem
     /// </summary>
-    protected bool verbose = false;
-    protected bool check = false;
+    protected bool verbose;
+    protected bool check;
 #endif
     /// <summary>
     /// Instrumentation counters
     /// </summary>
-    protected int _iteration;
+    protected BigInteger _iteration;
 #if INSTRUMENTATION
     protected InstrumentationCounters counters = new InstrumentationCounters();
 #endif
@@ -64,6 +64,8 @@ public abstract class BaseSolver
     /// Constructor
     /// </summary>
     /// <param name="input">The problem input data for the solver</param>
+    /// <param name="verbose">Whether to enable verbose output.</param>
+    /// <param name="check">Whether to perform checks.</param>
     public BaseSolver(Input input
 #if TEST
         , bool verbose
@@ -103,7 +105,7 @@ public abstract class BaseSolver
     /// <param name="smallest_cost_per_node">stores the shortest distance (cost) to the terminal for each node</param>
     /// <param name="predecessor_per_node">stores the predecessor edge for each node along the shortest cost path</param>
     /// <returns>shortest source to terminal cost, weight along the shortest cost path, delay along the shortest cost path</returns>
-    protected (int,int) smallest_cost_from_terminal(Lambda lambda, Distances[] smallest_cost_per_node, Edge[] predecessor_per_node)
+    protected (long,long) smallest_cost_from_terminal(Lambda lambda, Distances[] smallest_cost_per_node, Edge[] predecessor_per_node)
     {
         // initialize shortest path distance of terminal node to 0
         smallest_cost_per_node[graph.terminal.index_in_graph] = new Distances() { weight = 0, delay = 0 };
@@ -123,8 +125,8 @@ public abstract class BaseSolver
                     Node node_bottom = edge.node_out(graph);
 
                     // calculate the shortest path
-                    int new_weight = smallest_cost_per_node[node_bottom.index_in_graph].weight + weight[node_top.index_in_graph][edge.index_in_node_in];
-                    int new_delay = smallest_cost_per_node[node_bottom.index_in_graph].delay + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_weight = smallest_cost_per_node[node_bottom.index_in_graph].weight + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_delay = smallest_cost_per_node[node_bottom.index_in_graph].delay + delay[node_top.index_in_graph][edge.index_in_node_in];
                     if (e == 0 || (BigInteger)lambda.denominator * new_weight + (BigInteger)lambda.numerator * new_delay
                                   < (BigInteger)lambda.denominator * smallest_cost_per_node[node_top.index_in_graph].weight 
                                     + (BigInteger)lambda.numerator * smallest_cost_per_node[node_top.index_in_graph].delay)
@@ -158,11 +160,11 @@ public abstract class BaseSolver
     /// <param name="predecessor_per_node">stores the predecessor of each node on the shortest path</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>shortest source to terminal weight and the delay along the shortest weight path</returns>
-    protected (int, int) shortest_weight_from_terminal(int[] shortest_weight_per_node, Edge[] predecessor_per_node, PathWorkSpace<int> workspace)
+    protected (long, long) shortest_weight_from_terminal(long[] shortest_weight_per_node, Edge[] predecessor_per_node, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (least delay)
-        int[] delay_top = workspace.array_top;           // least delay distance to nodes in layer l + 1 
-        int[] delay_bottom = workspace.array_bottom;     // least delay distance to nodes in layer l
+        long[] delay_top = workspace.array_top;           // least delay distance to nodes in layer l + 1 
+        long[] delay_bottom = workspace.array_bottom;     // least delay distance to nodes in layer l
         delay_bottom[graph.terminal.index_in_layer] = 0; // initialize least delay distance of terminal node to 0
 
         // initialize shortest path distance of terminal node to 0
@@ -184,11 +186,11 @@ public abstract class BaseSolver
                     Node node_bottom = edge.node_out(graph);
 
                     // calculate the shortest path
-                    int dist = weight[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || shortest_weight_per_node[node_bottom.index_in_graph] + dist < shortest_weight_per_node[node_top.index_in_graph])
+                    long new_weight = shortest_weight_per_node[node_bottom.index_in_graph] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_weight < shortest_weight_per_node[node_top.index_in_graph])
                     {
                         // shorter path found
-                        shortest_weight_per_node[node_top.index_in_graph] = shortest_weight_per_node[node_bottom.index_in_graph] + dist;
+                        shortest_weight_per_node[node_top.index_in_graph] = new_weight;
 
                         // store the predecessor of the node on the shortest path and the delay along the shortest weight path
                         predecessor_per_node[node_top.index_in_graph] = edge;
@@ -218,9 +220,9 @@ public abstract class BaseSolver
     /// <param name="shortest_weight_per_node">stores the shortest distance (weight) to the terminal for each node</param>
     /// <param name="predecessor_per_node">stores the predecessor of each node on the shortest path</param>
     /// <returns>shortest source to terminal weight and the delay along the shortest weight path</returns>
-    protected (int, int) shortest_weight_from_terminal(int[] shortest_weight_per_node, Edge[] predecessor_per_node)
+    protected (long, long) shortest_weight_from_terminal(long[] shortest_weight_per_node, Edge[] predecessor_per_node)
     {
-        return shortest_weight_from_terminal(shortest_weight_per_node, predecessor_per_node, new PathWorkSpace<int>(graph.max_width));
+        return shortest_weight_from_terminal(shortest_weight_per_node, predecessor_per_node, new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -231,11 +233,11 @@ public abstract class BaseSolver
     /// <param name="predecessor_per_node">stores the predecessor of each node on the shortest path</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>shortest source to terminal distance and shortest weight along the least delay path</returns>
-    protected (int, int) least_delay_from_terminal(int[] least_delay_per_node, Edge[] predecessor_per_node, PathWorkSpace<int> workspace)
+    protected (long, long) least_delay_from_terminal(long[] least_delay_per_node, Edge[] predecessor_per_node, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (shortest weight)
-        int[] weight_top = workspace.array_top;           // shortest weight distance to nodes in layer l + 1 
-        int[] weight_bottom = workspace.array_bottom;     // shortest weight distance to nodes in layer l
+        long[] weight_top = workspace.array_top;           // shortest weight distance to nodes in layer l + 1 
+        long[] weight_bottom = workspace.array_bottom;     // shortest weight distance to nodes in layer l
         weight_bottom[graph.terminal.index_in_layer] = 0; // initialize shortest weight distance of terminal node to 0
 
         // initialize shortest path distance of terminal node to 0
@@ -257,11 +259,11 @@ public abstract class BaseSolver
                     Node node_bottom = edge.node_out(graph);
 
                     // calculate the shortest path
-                    int dist = delay[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || least_delay_per_node[node_bottom.index_in_graph] + dist < least_delay_per_node[node_top.index_in_graph])
+                    long new_delay = least_delay_per_node[node_bottom.index_in_graph] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_delay < least_delay_per_node[node_top.index_in_graph])
                     {
                         // shorter path found
-                        least_delay_per_node[node_top.index_in_graph] = least_delay_per_node[node_bottom.index_in_graph] + dist;
+                        least_delay_per_node[node_top.index_in_graph] = new_delay;
 
                         // store the predecessor of the node on the shortest path and the weight along the least delay path
                         predecessor_per_node[node_top.index_in_graph] = edge;
@@ -291,9 +293,9 @@ public abstract class BaseSolver
     /// <param name="least_delay_per_node">stores the shortest distances (delay) to the terminal for each node</param>
     /// <param name="predecessor_per_node">stores the predecessor of each node on the shortest path</param>
     /// <returns>shortest source to terminal distance and shortest weight along the least delay path</returns>
-    protected (int, int) least_delay_from_terminal(int[] least_delay_per_node, Edge[] predecessor_per_node)
+    protected (long, long) least_delay_from_terminal(long[] least_delay_per_node, Edge[] predecessor_per_node)
     {
-        return least_delay_from_terminal(least_delay_per_node, predecessor_per_node, new PathWorkSpace<int>(graph.max_width));
+        return least_delay_from_terminal(least_delay_per_node, predecessor_per_node, new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -361,9 +363,9 @@ public abstract class BaseSolver
     /// </summary>
     /// <param name="path">Array of edges representing the path where the array has size equal to the number of layers in the graph and edges are stored in order from source to terminal from index 1 to number of layers - 1</param>
     /// <returns>The total weight of the path</returns>
-    protected int get_path_weight(Edge[] path)
+    protected long get_path_weight(Edge[] path)
     {
-        int path_weight = 0;
+        long path_weight = 0;
         for (int l = 1; l < graph.number_of_layers; ++l)
         {
             Edge edge = path[l];
@@ -377,9 +379,9 @@ public abstract class BaseSolver
     /// </summary>
     /// <param name="path">Array of edges representing the path where the array has size equal to the number of layers in the graph and edges are stored in order from source to terminal from index 1 to number of layers - 1</param>
     /// <returns>The total delay of the path</returns>
-    protected int get_path_delay(Edge[] path)
+    protected long get_path_delay(Edge[] path)
     {
-        int path_delay = 0;
+        long path_delay = 0;
         for (int l = 1; l < graph.number_of_layers; ++l)
         {
             Edge edge = path[l];
@@ -513,7 +515,7 @@ public abstract class BaseSolver
         Console.WriteLine("-------------------------------------");
     }
 
-    protected void PrintIteration(int? path_weight, int? path_delay, Feasibility feasibility)
+    protected void PrintIteration(long? path_weight, long? path_delay, Feasibility feasibility)
     {
 #if TEST
         if (verbose) return;
@@ -532,11 +534,11 @@ public abstract class BaseSolver
 public abstract class BaseDualSolver : BaseSolver
 {
     // dual solution
-    protected int _dual_path_weight;
-    protected int _dual_path_delay;
+    protected long _dual_path_weight;
+    protected long _dual_path_delay;
     protected Lambda _dual_lambda;
 
-    protected void set_dual_solution(int path_weight, int path_delay, Lambda lambda)
+    protected void set_dual_solution(long path_weight, long path_delay, Lambda lambda)
     {
         this._dual_path_weight = path_weight;
         this._dual_path_delay = path_delay;
@@ -552,7 +554,13 @@ public abstract class BaseDualSolver : BaseSolver
             this._upper_bound_delay = path_delay;
         }
     }
-
+    
+    /// <summary>
+    /// Constructor
+    /// </summary>
+    /// <param name="input">The problem input data for the solver</param>
+    /// <param name="verbose">Whether to enable verbose output.</param>
+    /// <param name="check">Whether to perform checks.</param>
     public BaseDualSolver(Input input
 #if TEST
         , bool verbose = false, bool check = false
@@ -573,10 +581,10 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     protected class PathCostWorkSpace(int capacity)
     {
-        public readonly int[] delay_top = new int[capacity];
-        public readonly int[] delay_bottom = new int[capacity];
-        public readonly int[] weight_top = new int[capacity];
-        public readonly int[] weight_bottom = new int[capacity];
+        public readonly long[] delay_top = new long[capacity];
+        public readonly long[] delay_bottom = new long[capacity];
+        public readonly long[] weight_top = new long[capacity];
+        public readonly long[] weight_bottom = new long[capacity];
     }
     
     /// <summary>
@@ -585,13 +593,13 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="lambda">factor in aggregated cost (weight + lambda * delay)</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>(weight, delay) pair of smallest cost path</returns>
-    protected (int, int) smallest_cost(Lambda lambda, PathCostWorkSpace workspace)
+    protected (long, long) smallest_cost(Lambda lambda, PathCostWorkSpace workspace)
     {
         // keep four distance arrays (shortest distance for aggregated cost (weight + lambda * delay))
-        int[] delay_top = workspace.delay_top;          // shortest path distance (delay) to nodes in layer l 
-        int[] delay_bottom = workspace.delay_bottom;    // shortest path distance (delay) to nodes in layer l + 1
-        int[] weight_top = workspace.weight_top;        // shortest path distance (weight) to nodes in layer l 
-        int[] weight_bottom = workspace.weight_bottom;  // shortest path distance (weight) to nodes in layer l + 1
+        long[] delay_top = workspace.delay_top;          // shortest path distance (delay) to nodes in layer l 
+        long[] delay_bottom = workspace.delay_bottom;    // shortest path distance (delay) to nodes in layer l + 1
+        long[] weight_top = workspace.weight_top;        // shortest path distance (weight) to nodes in layer l 
+        long[] weight_bottom = workspace.weight_bottom;  // shortest path distance (weight) to nodes in layer l + 1
         
         // initialize shortest path distances of source node to 0
         delay_top[graph.source.index_in_layer] = 0;
@@ -611,8 +619,8 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest path for cost (weight + lambda * delay)
-                    int new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
-                    int new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
                     if (e == 0 || (BigInteger)lambda.denominator * new_weight + (BigInteger)lambda.numerator * new_delay 
                                   < (BigInteger)lambda.denominator * weight_bottom[n] + (BigInteger)lambda.numerator * delay_bottom[n])
                     {
@@ -653,7 +661,7 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     /// <param name="lambda">factor in aggregated cost (weight + lambda * delay)</param>
     /// <returns>(weight, delay) pair of smallest cost path</returns>
-    protected (int, int) smallest_cost(Lambda lambda)
+    protected (long, long) smallest_cost(Lambda lambda)
     {
         return smallest_cost(lambda, new PathCostWorkSpace(graph.max_width));
     }
@@ -663,11 +671,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>cost (weight) of shortest path</returns>
-    protected int shortest_weight(PathWorkSpace<int> workspace)
+    protected long shortest_weight(PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (shortest distance for cost (weight))
-        int[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l 
-        int[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l + 1
+        long[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l 
+        long[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l + 1
         weight_top[0] = 0;                             // initialize shortest path distance of source node to 0
 
         for (int l = 1, n, e; l < graph.number_of_layers; ++l)
@@ -684,7 +692,7 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest path for cost (weight)
-                    int new_weight =  weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_weight =  weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
                     if (e == 0 || new_weight < weight_bottom[n])
                     {
                         // shorter path for cost (weight) found
@@ -717,9 +725,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// calculate the shortest path for cost (weight)
     /// </summary>
     /// <returns>cost (weight) of shortest path</returns>
-    protected int shortest_weight()
+    protected long shortest_weight()
     {
-        return shortest_weight(new PathWorkSpace<int>(graph.max_width));
+        return shortest_weight(new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -728,11 +736,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>the delay of the least delay path</returns>
-    protected int least_delay(PathWorkSpace<int> workspace)
+    protected long least_delay(PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (least delay)
-        int[] delay_top = workspace.array_top;        // least delay distance to nodes in layer l + 1 
-        int[] delay_bottom = workspace.array_bottom;  // least delay distance to nodes in layer l
+        long[] delay_top = workspace.array_top;        // least delay distance to nodes in layer l + 1 
+        long[] delay_bottom = workspace.array_bottom;  // least delay distance to nodes in layer l
         delay_top[0] = 0;                             // initialize least delay distance of source node to 0            
 
         for (int l = 1, n, e; l < graph.number_of_layers; ++l)
@@ -749,11 +757,11 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the least delay path
-                    int cost = delay[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || delay_top[node_top.index_in_layer] + cost < delay_bottom[n])
+                    long new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_delay < delay_bottom[n])
                     {
                         // shorter delay path found
-                        delay_bottom[n] = delay_top[node_top.index_in_layer] + cost;
+                        delay_bottom[n] = new_delay;
 
                         // make this edge part of the shortest path
                         node_bottom.edges_in[e] = node_bottom.edges_in[0];
@@ -784,9 +792,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// i.e. the shortest path for cost (delay)
     /// </summary>
     /// <returns>the delay of the least delay path</returns>
-    protected int least_delay()
+    protected long least_delay()
     {
-        return least_delay(new PathWorkSpace<int>(graph.max_width));
+        return least_delay(new PathWorkSpace<long>(graph.max_width));
     }
     
     /// <summary>
@@ -800,13 +808,13 @@ public abstract class BaseDualSolver : BaseSolver
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>(weight, delay) pair of a path with shortest cost</returns>
-    protected (int, int) equality_graph(Lambda lambda, int[] equality_graph, PathCostWorkSpace workspace)
+    protected (long, long) equality_graph(Lambda lambda, int[] equality_graph, PathCostWorkSpace workspace)
     {
         // keep four distance arrays (shortest distance for aggregated cost (weight + lambda * delay))
-        int[] delay_top = workspace.delay_top;          // shortest path distance (delay) to nodes in layer l 
-        int[] delay_bottom = workspace.delay_bottom;    // shortest path distance (delay) to nodes in layer l + 1
-        int[] weight_top = workspace.weight_top;        // shortest path distance (weight) to nodes in layer l 
-        int[] weight_bottom = workspace.weight_bottom;  // shortest path distance (weight) to nodes in layer l + 1
+        long[] delay_top = workspace.delay_top;          // shortest path distance (delay) to nodes in layer l 
+        long[] delay_bottom = workspace.delay_bottom;    // shortest path distance (delay) to nodes in layer l + 1
+        long[] weight_top = workspace.weight_top;        // shortest path distance (weight) to nodes in layer l 
+        long[] weight_bottom = workspace.weight_bottom;  // shortest path distance (weight) to nodes in layer l + 1
         
         // initialize shortest path distances of source node to 0
         delay_top[graph.source.index_in_layer] = 0;
@@ -831,8 +839,8 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest path for cost (weight + lambda * delay)
-                    int new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
-                    int new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    long new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
                     if (e == 0 || (BigInteger)lambda.denominator * new_weight + (BigInteger)lambda.numerator * new_delay 
                                   < (BigInteger)lambda.denominator * weight_bottom[n] + (BigInteger)lambda.numerator * delay_bottom[n])
                     {
@@ -886,7 +894,7 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="equality_graph">for each node, number of edges in the equality graph
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <returns>(weight, delay) pair of a path with shortest cost</returns>
-    protected (int, int) equality_graph(Lambda lambda, int[] equality_graph)
+    protected (long, long) equality_graph(Lambda lambda, int[] equality_graph)
     {
         return this.equality_graph(lambda, equality_graph, new PathCostWorkSpace(graph.max_width));
     }
@@ -901,11 +909,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>cost of least weight path</returns>
-    protected int equality_weight_graph(int[] equality_graph, PathWorkSpace<int> workspace)
+    protected long equality_weight_graph(int[] equality_graph, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (shortest distance for cost (weight))
-        int[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
-        int[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
+        long[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
+        long[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
         weight_top[0] = 0;                             // initialize shortest path distance of source node to 0                        
         equality_graph[graph.source.index_in_graph] = 0;     // source node does not have edges_in in equality graph
 
@@ -927,18 +935,18 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest path for cost (weight)
-                    int cost = weight[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || weight_top[node_top.index_in_layer] + cost < weight_bottom[node_bottom.index_in_layer])
+                    long new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_weight < weight_bottom[node_bottom.index_in_layer])
                     {
                         // shorter path for cost (weight) found
-                        weight_bottom[node_bottom.index_in_layer] = weight_top[node_top.index_in_layer] + cost;
+                        weight_bottom[node_bottom.index_in_layer] = new_weight;
 
                         // empty the equality graph and add this edge as the first edge of the equality graph
                         equality_graph[node_bottom.index_in_graph] = 0;
                         node_bottom.edges_in[e] = node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]];
                         node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]++] = edge;
                     }
-                    else if (weight_top[node_top.index_in_layer] + cost == weight_bottom[node_bottom.index_in_layer])
+                    else if (new_weight == weight_bottom[node_bottom.index_in_layer])
                     {
                         // add this edge to the equality graph                            
                         node_bottom.edges_in[e] = node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]];
@@ -973,9 +981,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="equality_graph">for each node, number of edges in the equality graph
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <returns>cost of least weight path</returns>
-    protected int equality_weight_graph(int[] equality_graph)
+    protected long equality_weight_graph(int[] equality_graph)
     {
-        return equality_weight_graph(equality_graph, new PathWorkSpace<int>(graph.max_width));
+        return equality_weight_graph(equality_graph, new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -988,11 +996,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>aggregated cost of least delay path</returns>
-    protected int equality_delay_graph(int[] equality_graph, PathWorkSpace<int> workspace)
+    protected long equality_delay_graph(int[] equality_graph, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (shortest distance for cost (delay))
-        int[] delay_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
-        int[] delay_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
+        long[] delay_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
+        long[] delay_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
         
         delay_top[0] = 0;                                    // initialize shortest path distance of source node to 0                        
         equality_graph[graph.source.index_in_graph] = 0;     // source node does not have edges_in in equality graph
@@ -1015,18 +1023,18 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest path for cost (weight + lambda * delay)
-                    int cost = delay[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || delay_top[node_top.index_in_layer] + cost < delay_bottom[node_bottom.index_in_layer])
+                    long new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_delay < delay_bottom[node_bottom.index_in_layer])
                     {
                         // shorter path for cost (delay) found
-                        delay_bottom[node_bottom.index_in_layer] = delay_top[node_top.index_in_layer] + cost;
+                        delay_bottom[node_bottom.index_in_layer] = new_delay;
 
                         // empty the equality graph and add this edge as the first edge of the equality graph
                         equality_graph[node_bottom.index_in_graph] = 0;
                         node_bottom.edges_in[e] = node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]];
                         node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]++] = edge;
                     }
-                    else if (delay_top[node_top.index_in_layer] + cost == delay_bottom[node_bottom.index_in_layer])
+                    else if (new_delay == delay_bottom[node_bottom.index_in_layer])
                     {
                         // add this edge to the equality graph                            
                         node_bottom.edges_in[e] = node_bottom.edges_in[equality_graph[node_bottom.index_in_graph]];
@@ -1060,9 +1068,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="equality_graph">for each node, number of edges in the equality graph
     /// the first equality_graph[i] edges of node i are part of the equality graph</param>
     /// <returns>aggregated cost of least delay path</returns>
-    protected int equality_delay_graph(int[] equality_graph)
+    protected long equality_delay_graph(int[] equality_graph)
     {
-        return equality_delay_graph(equality_graph, new PathWorkSpace<int>(graph.max_width));
+        return equality_delay_graph(equality_graph, new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -1073,11 +1081,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="equality_graph">encodes the subset of edges to use: the equality_graph[i] first edges of node i are used</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>the weight of the shortest weight path</returns>
-    protected int shortest_weight_on_equality_graph(int[] equality_graph, PathWorkSpace<int> workspace)
+    protected long shortest_weight_on_equality_graph(int[] equality_graph, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (shortest distance for cost (weight))
-        int[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
-        int[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
+        long[] weight_top = workspace.array_top;        // shortest path distance to nodes in layer l + 1 
+        long[] weight_bottom = workspace.array_bottom;  // shortest path distance to nodes in layer l
         weight_top[0] = 0;                             // initialize shortest path distance of source node to 0                        
 
         for (int l = 1, n, e; l < graph.number_of_layers; ++l)
@@ -1094,11 +1102,11 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the shortest weight path
-                    int cost = weight[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || weight_top[node_top.index_in_layer] + cost < weight_bottom[n])
+                    long new_weight = weight_top[node_top.index_in_layer] + weight[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_weight < weight_bottom[n])
                     {
                         // shorter path for cost (weight) found
-                        weight_bottom[n] = weight_top[node_top.index_in_layer] + cost;
+                        weight_bottom[n] = new_weight;
 
                         // make this edge part of the shortest path
                         node_bottom.edges_in[e] = node_bottom.edges_in[0];
@@ -1130,9 +1138,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     /// <param name="equality_graph">encodes the subset of edges to use: the equality_graph[i] first edges of node i are used</param>
     /// <returns>the weight of the shortest weight path</returns>
-    protected int shortest_weight_on_equality_graph(int[] equality_graph)
+    protected long shortest_weight_on_equality_graph(int[] equality_graph)
     {
-        return shortest_weight_on_equality_graph(equality_graph, new PathWorkSpace<int>(graph.max_width));
+        return shortest_weight_on_equality_graph(equality_graph, new PathWorkSpace<long>(graph.max_width));
     }
 
     /// <summary>
@@ -1143,11 +1151,11 @@ public abstract class BaseDualSolver : BaseSolver
     /// <param name="equality_graph">encodes the subset of edges to use: the equality_graph[i] first edges of node i are used</param>
     /// <param name="workspace">workspace initialized outside this function to at least graph.max_width size</param>
     /// <returns>the delay of the least delay path</returns>
-    protected int least_delay_on_equality_graph(int[] equality_graph, PathWorkSpace<int> workspace)
+    protected long least_delay_on_equality_graph(int[] equality_graph, PathWorkSpace<long> workspace)
     {
         // keep two distance arrays (least delay)
-        int[] delay_top = workspace.array_top;        // least delay distance to nodes in layer l + 1 
-        int[] delay_bottom = workspace.array_bottom;  // least delay distance to nodes in layer l
+        long[] delay_top = workspace.array_top;        // least delay distance to nodes in layer l + 1 
+        long[] delay_bottom = workspace.array_bottom;  // least delay distance to nodes in layer l
         delay_top[0] = 0;                             // initialize least delay distance of source node to 0            
 
         for (int l = 1, n, e; l < graph.number_of_layers; ++l)
@@ -1164,11 +1172,11 @@ public abstract class BaseDualSolver : BaseSolver
                     Node node_top = edge.node_in(graph);
 
                     // calculate the least delay path
-                    int cost = delay[node_top.index_in_graph][edge.index_in_node_in];
-                    if (e == 0 || delay_top[node_top.index_in_layer] + cost < delay_bottom[n])
+                    long new_delay = delay_top[node_top.index_in_layer] + delay[node_top.index_in_graph][edge.index_in_node_in];
+                    if (e == 0 || new_delay < delay_bottom[n])
                     {
                         // shorter delay path found
-                        delay_bottom[n] = delay_top[node_top.index_in_layer] + cost;
+                        delay_bottom[n] = new_delay;
 
                         // make this edge part of the shortest path
                         node_bottom.edges_in[e] = node_bottom.edges_in[0];
@@ -1201,9 +1209,9 @@ public abstract class BaseDualSolver : BaseSolver
     /// </summary>
     /// <param name="equality_graph">encodes the subset of edges to use: the equality_graph[i] first edges of node i are used</param>
     /// <returns>the delay of the least delay path</returns>
-    protected int least_delay_on_equality_graph(int[] equality_graph)
+    protected long least_delay_on_equality_graph(int[] equality_graph)
     {
-        return least_delay_on_equality_graph(equality_graph, new PathWorkSpace<int>(graph.max_width));
+        return least_delay_on_equality_graph(equality_graph, new PathWorkSpace<long>(graph.max_width));
     }
     
     /// <summary>
@@ -1212,10 +1220,10 @@ public abstract class BaseDualSolver : BaseSolver
     /// (first incoming edge of each node is edge on path to that node) 
     /// </summary>
     /// <returns>weight of path</returns>
-    protected int path_weight_from_first_edge()
+    protected long path_weight_from_first_edge()
     {
         // initialize the path weight
-        int path_weight = 0;
+        long path_weight = 0;
 
         // get the terminal node
         Node node = graph.terminal;
@@ -1237,10 +1245,10 @@ public abstract class BaseDualSolver : BaseSolver
     /// (first incoming edge of each node is edge on path to that node) 
     /// </summary>
     /// <returns>delay of path</returns>
-    protected int path_delay_from_first_edge()
+    protected long path_delay_from_first_edge()
     {
         // initialize the path delay
-        int path_delay = 0;
+        long path_delay = 0;
 
         // get the terminal node
         Node node = graph.terminal;
@@ -1294,7 +1302,7 @@ public abstract class BaseDualSolver : BaseSolver
         Console.WriteLine("---------------------------------------------------------------------------------------------------------------------");
     }
 
-    protected void PrintIteration(double? lambda, int? path_weight, int? path_delay, Feasibility feasibility)
+    protected void PrintIteration(double? lambda, long? path_weight, long? path_delay, Feasibility feasibility)
     {
 #if TEST
         if (verbose)
@@ -1358,8 +1366,8 @@ public struct Label<T>
 /// </summary>
 public struct Distances
 {
-    public int weight;
-    public int delay;
+    public long weight;
+    public long delay;
 #if PRINT_PROGRESS || TEST
     public double cost(Lambda lambda) => weight + lambda.as_double * delay;
 #endif

@@ -1,6 +1,4 @@
-﻿#if INSTRUMENTATION
-using System.Numerics;
-#endif
+﻿using System.Numerics;
 using DataStructures;
 
 namespace DelayConstrainedShortestPath;
@@ -15,7 +13,7 @@ public class Input
     public required Graph graph;
     public required int[][] weight;
     public required int[][] delay;
-    public required int max_delay;
+    public required long max_delay;
 }
 
 public enum Feasibility
@@ -29,7 +27,7 @@ public enum Feasibility
 /// Lambda as a pair of ints
 /// To avoid floating point imprecision
 /// </summary>
-public struct Lambda(int num = 0, int den = 1)
+public struct Lambda(long num = 0, long den = 1)
 {
     // normalize such that denominator is always >= 0
     public long numerator = den < 0 ? -num : num;
@@ -52,14 +50,23 @@ public struct Lambda(int num = 0, int den = 1)
 }
 
 /// <summary>
-/// Solution
+/// Representation of infinity
 /// </summary>
-public sealed record DualSolution(int weight, int delay, Lambda lambda)
+public static class Inf
 {
-    public double lower_bound(int max_delay) => weight + lambda.as_double * (delay - max_delay);
+    public const long PosInf = long.MaxValue;
+    public const long NegInf = long.MinValue;
 }
 
-public sealed record PrimalSolution(int weight, int delay, Edge[] path);
+/// <summary>
+/// Solution
+/// </summary>
+public sealed record DualSolution(long weight, long delay, Lambda lambda)
+{
+    public double lower_bound(long max_delay) => weight + lambda.as_double * (delay - max_delay);
+}
+
+public sealed record PrimalSolution(long weight, long delay, Edge[] path);
 #if INSTRUMENTATION
 public sealed record InstrumentationCounters
 {
