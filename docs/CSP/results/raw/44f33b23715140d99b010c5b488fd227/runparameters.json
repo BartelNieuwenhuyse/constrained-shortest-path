@@ -1,0 +1,24 @@
+{
+  "Solvers": [
+    "larac",
+    "larac_tie"
+  ],
+  "Generator": {
+    "MaxEdgeWeight": 5000,
+    "MaxEdgeDelay": 5000,
+    "MaxPowEdgeWeight": 4,
+    "MaxPowEdgeDelay": 4,
+    "VarsMin": 500,
+    "VarsMax": 1000,
+    "MaxWidth": null,
+    "OutDegreeMax": 5
+  },
+  "MaxRuns": 25,
+  "TimedRunner": {
+    "CancellationSeconds": 600,
+    "MinMillisecondsToElapse": 1000,
+    "MinTimesToRun": 3
+  },
+  "Seed": 1827380088,
+  "OutputPath": "./44f33b23715140d99b010c5b488fd227/"
+}

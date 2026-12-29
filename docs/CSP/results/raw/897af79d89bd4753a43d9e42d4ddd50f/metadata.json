@@ -1,0 +1,12 @@
+{
+  "RunId": "897af79d89bd4753a43d9e42d4ddd50f",
+  "UtcTimestamp": "2026-12-27T18:24:33.0440493+00:00",
+  "CommitSha": "31e16736f7dad1c6d5b04890d46318abdbd06a33",
+  "BuildConfiguration": "Benchmark",
+  "TargetFramework": "net10.0",
+  "Runtime": ".NET 10.0.15",
+  "OsDescription": "Ubuntu 26.04.1 LTS",
+  "ProcessArchitecture": "X64",
+  "CpuLogicalCores": 8,
+  "RamBytesAvailableToProcess": 16132526080
+}
